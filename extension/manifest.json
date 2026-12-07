@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "课业待办",
+  "version": "0.1.0",
+  "description": "在一个清单里查看学习通、中国大学 MOOC、雨课堂和头歌的任务。",
+  "permissions": ["scripting", "storage"],
+  "optional_host_permissions": [
+    "https://mooc1-api.chaoxing.com/*",
+    "https://mobilelearn.chaoxing.com/*",
+    "https://www.icourse163.org/*",
+    "https://changjiang.yuketang.cn/*",
+    "https://pro.yuketang.cn/*",
+    "https://huanghe.yuketang.cn/*",
+    "https://www.yuketang.cn/*",
+    "https://www.educoder.net/*",
+    "https://*/*"
+  ],
+  "action": { "default_title": "打开课业待办" },
+  "background": { "service_worker": "backend/background.js" }
+}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>接入新平台 · 课业待办</title>
+  <link rel="stylesheet" href="frontend/dashboard.css">
+  <link rel="stylesheet" href="frontend/connect.css">
+  <script type="module" src="frontend/connect.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner"><span>课业待办</span></div>
+  </header>
+  <main class="page connect-page">
+    <div class="connect-heading">
+      <a class="connect-back" href="dashboard.html">← 返回看板</a>
+      <h1 id="connect-title">接入新平台</h1>
+      <p>填写一个登录后能看到任务列表的 HTTPS 网页。添加后，在看板上连接平台并刷新任务。</p>
+    </div>
+
+    <div class="connect-layout">
+      <form id="platform-form" class="connect-form panel">
+        <fieldset>
+          <legend>平台信息</legend>
+          <div class="connect-fields">
+            <label>
+              <span>平台名称</span>
+              <input id="name" name="name" required maxlength="60" placeholder="例如 校园课程平台">
+            </label>
+            <label>
+              <span>平台标识</span>
+              <input id="id" name="id" required maxlength="40" pattern="[a-z][a-z0-9_]*" placeholder="例如 campus_lms" aria-describedby="id-help">
+              <small id="id-help">以小写字母开头，可含数字和下划线</small>
+            </label>
+            <label class="connect-wide">
+              <span>任务列表地址</span>
+              <input id="entry-url" name="entryUrl" type="url" required placeholder="https://courses.example/tasks">
+            </label>
+            <label class="connect-wide">
+              <span>官网登录地址 <small>选填</small></span>
+              <input id="login-url" name="loginUrl" type="url" placeholder="留空时使用任务列表地址">
+            </label>
+            <label class="connect-wide">
+              <span>站点权限</span>
+              <input id="site-permission" type="text" readonly placeholder="由任务列表地址自动生成" aria-describedby="site-help">
+              <small id="site-help">在看板点击「连接」时，由浏览器请求此站点的访问权限。</small>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>任务读取规则</legend>
+          <p class="connect-field-help">在任务网页上右键一个条目，选择「检查」，用元素的类名或属性填写 CSS 选择器。链接需指向同站点的任务。</p>
+          <div class="connect-fields">
+            <label>
+              <span>任务条目</span>
+              <input name="rows" data-selector required placeholder=".task-item">
+            </label>
+            <label>
+              <span>任务标题</span>
+              <input name="title" data-selector required placeholder=".task-title">
+            </label>
+            <label>
+              <span>任务链接</span>
+              <input name="link" data-selector required placeholder="a[href]">
+            </label>
+            <label>
+              <span>任务类型</span>
+              <select name="kind">
+                <option value="homework">作业</option>
+                <option value="quiz">测验</option>
+                <option value="exam">考试</option>
+                <option value="course_task">课程任务</option>
+              </select>
+            </label>
+            <label>
+              <span>课程名称 <small>选填</small></span>
+              <input name="course" data-selector placeholder=".course-name">
+            </label>
+            <label>
+              <span>任务状态 <small>选填</small></span>
+              <input name="status" data-selector placeholder=".task-status">
+            </label>
+            <label>
+              <span>截止时间 <small>选填</small></span>
+              <input name="deadline" data-selector placeholder="time[datetime]">
+            </label>
+            <label>
+              <span>任务标识属性 <small>选填</small></span>
+              <input name="taskIdAttribute" placeholder="data-task-id" aria-describedby="task-id-help">
+              <small id="task-id-help">填写条目上的属性名，留空则使用任务链接。</small>
+            </label>
+            <label>
+              <span>登录页标记 <small>选填</small></span>
+              <input name="login" data-selector placeholder="form.login">
+            </label>
+            <label>
+              <span>无任务提示 <small>选填</small></span>
+              <input name="empty" data-selector placeholder=".empty-tasks" aria-describedby="empty-help">
+              <small id="empty-help">选中官网明确提示没有任务时显示的元素。</small>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="connect-actions">
+          <button id="save-platform" class="primary" type="submit" disabled>添加平台</button>
+          <p id="connect-message" role="status"></p>
+        </div>
+      </form>
+
+      <aside class="connect-template panel" aria-labelledby="template-title">
+        <h2 id="template-title">适配器模板</h2>
+        <p>表单适用于任务已显示在网页上的平台。需要跨页读取或调用平台接口时，可用这份 JavaScript 模板在项目中编写适配器。</p>
+        <a class="primary template-preview" href="backend/adapters/adapter-template.js" target="_blank" rel="noopener"
+          aria-label="预览模板（在新标签页打开）">预览模板</a>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
