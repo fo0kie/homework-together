@@ -1,6 +1,7 @@
 # 课业待办
 
-在一个看板里查看学习通、中国大学 MOOC、雨课堂和头歌的作业、测验与考试。课业待办是面向桌面版 Chrome 和 Edge 的浏览器扩展，已在 macOS 上验证。
+在一个看板里查看学习通、中国大学 MOOC、雨课堂和头歌等网课平台的作业、测验与考试。
+课业待办是面向桌面版 Chrome 和 Edge 的浏览器扩展，目前仅在 macOS 上验证。
 
 - 按平台或课程筛选待办，点击表头可按多列排序。每列依次切换升序、降序和取消排序。
 - 截止时间统一显示为北京时间，点击任务标题可返回原平台。
@@ -9,7 +10,7 @@
 ## 安装
 
 1. 从 [GitHub Releases](https://github.com/dsadw/homework-together/releases/latest) 下载 `homework-together-版本号.zip` 并解压。如果下载的是仓库源码，使用解压后的 `extension` 目录。
-2. 在 Chrome 打开 `chrome://extensions`，或在 Edge 打开 `edge://extensions`，开启「开发者模式」。
+2. 在 Chrome 打开 `chrome://extensions`，或在 Edge 打开 `edge://extensions`，并开启「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录。
 4. 在浏览器工具栏的扩展菜单中打开「课业待办」。
 
