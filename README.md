@@ -1,4 +1,9 @@
-# 课业待办
+# 大学作业 ALL in one。
+
+<p align="center">
+  <a href="docs/images/dashboard-landscape.png"><img src="docs/images/dashboard-landscape.png" alt="课业待办横屏看板，任务清单与平台连接并排显示" width="74%"></a>
+  <a href="docs/images/dashboard-portrait.png"><img src="docs/images/dashboard-portrait.png" alt="课业待办竖屏任务清单，任务以卡片显示" width="20%"></a>
+</p>
 
 在一个看板里查看学习通、中国大学 MOOC、雨课堂和头歌等网课平台的作业、测验与考试。
 

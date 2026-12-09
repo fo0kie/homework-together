@@ -123,6 +123,7 @@ test("Chaoxing's signed desktop links are matched by course, class and work ID",
 test("cached Chaoxing homework links lead to the desktop course work tab", () => {
   const origin = "https://mooc1-api.chaoxing.com";
   const mobileUrl = origin + "/mooc-ans/android/mtaskmsgspecial?courseId=11&clazzId=22&type=work&enc_task=mobile";
+  const phoneQuiz = "https://mooc1.chaoxing.com/mooc-ans/work/phone/task-work?courseId=11&classId=22&taskrefId=33";
   const desktopUrl = origin + "/mooc-ans/mooc2/work/task?courseId=11&classId=22&workId=33&enc=official";
   const courseUrl = new URL(chaoxingAdapter.taskPage({ kind: "homework", url: mobileUrl }));
   assert.equal(courseUrl.origin + courseUrl.pathname, "https://mooc1.chaoxing.com/mooc-ans/visit/stucoursemiddle");
@@ -130,10 +131,30 @@ test("cached Chaoxing homework links lead to the desktop course work tab", () =>
   assert.equal(courseUrl.searchParams.get("clazzid"), "22");
   assert.equal(courseUrl.searchParams.get("pageHeader"), "8");
   assert.equal(courseUrl.searchParams.has("enc_task"), false);
+  assert.equal(chaoxingAdapter.taskPage({ kind: "quiz", url: phoneQuiz }), courseUrl.href);
   assert.equal(chaoxingAdapter.taskPage({ kind: "quiz", url: desktopUrl }), desktopUrl);
   assert.equal(chaoxingAdapter.taskPage({ kind: "exam", url: mobileUrl }), mobileUrl);
   assert.equal(chaoxingAdapter.taskPage({ kind: "homework", url: mobileUrl.replace("&clazzId=22", "") }),
     origin + "/mooc-ans/mooc2/work/all-task");
+});
+
+test("cached Chaoxing exam links send pending exams to the desktop instructions and completed exams to the desktop list", () => {
+  const mobileUrl = "https://mooc1-api.chaoxing.com/exam-ans/exam/phone/task-exam?taskrefId=33&courseId=11&classId=22&from=examlist";
+  const desktopUrl = "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examnotes?courseId=11&classId=22&examId=33";
+  const task = { kind: "exam", status: "todo", url: mobileUrl };
+  assert.equal(chaoxingAdapter.taskPage(task), desktopUrl);
+  assert.equal(chaoxingAdapter.taskPage({ ...task, url: desktopUrl + "&cpi=44" }), desktopUrl + "&cpi=44");
+  assert.equal(chaoxingAdapter.taskPage({ ...task, url: mobileUrl + "&cpi=44" }), desktopUrl + "&cpi=44");
+
+  const courseUrl = new URL(chaoxingAdapter.taskPage({ ...task, status: "submitted" }));
+  assert.equal(courseUrl.origin + courseUrl.pathname, "https://mooc1.chaoxing.com/mooc-ans/visit/stucoursemiddle");
+  assert.equal(courseUrl.searchParams.get("courseid"), "11");
+  assert.equal(courseUrl.searchParams.get("clazzid"), "22");
+  assert.equal(courseUrl.searchParams.get("pageHeader"), "9");
+  assert.equal(chaoxingAdapter.taskPage({ ...task, status: "done" }), courseUrl.href);
+  assert.equal(chaoxingAdapter.taskPage({ ...task, dueAt: 1 }), courseUrl.href);
+  assert.equal(chaoxingAdapter.taskPage({ ...task, url: mobileUrl.replace("taskrefId=33&", "") }), courseUrl.href);
+  assert.equal(chaoxingAdapter.taskPage({ ...task, url: mobileUrl.replace("&classId=22", "") }), chaoxingAdapter.loginUrl);
 });
 
 test("Chaoxing identifies currently enrolled classes using the browser session", async () => {

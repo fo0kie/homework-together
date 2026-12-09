@@ -1,9 +1,10 @@
-import { exactDeadline, normalizeTask } from "../task.js";
+import { exactDeadline, isOverdue, isPending, normalizeTask } from "../task.js";
 
 const entryUrl = "https://mooc1-api.chaoxing.com/work/stu-work";
 const entryOrigin = new URL(entryUrl).origin;
 const desktopWorkList = entryOrigin + "/mooc-ans/mooc2/work/all-task";
-const courseEntry = "https://mooc1.chaoxing.com/mooc-ans/visit/stucoursemiddle";
+const desktopOrigin = "https://mooc1.chaoxing.com";
+const courseEntry = desktopOrigin + "/mooc-ans/visit/stucoursemiddle";
 const courseTaskOrigin = "https://mobilelearn.chaoxing.com";
 const activityListUrl = courseTaskOrigin + "/v2/apis/active/student/activelist";
 const courseTaskSubmissionUrl = courseTaskOrigin + "/v2/apis/taskStu/getMyGroupInfo";
@@ -114,18 +115,33 @@ export function parseChaoxingDesktopLinks(links = []) {
 }
 
 function taskPage(task) {
-  if (task.kind !== "homework" && task.kind !== "quiz") return task.url;
   const link = new URL(task.url, entryUrl);
+  if (link.origin !== entryOrigin && link.origin !== desktopOrigin) return task.url;
+
   const params = link.searchParams;
-  const mobileWork = link.pathname === "/mooc-ans/work/phone/task-work" ||
-    (link.pathname === "/mooc-ans/android/mtaskmsgspecial" && params.get("type") === "work");
-  if (link.origin !== entryOrigin || !mobileWork) return task.url;
+  const mobileWork = (task.kind === "homework" || task.kind === "quiz") &&
+    (link.pathname === "/mooc-ans/work/phone/task-work" ||
+      (link.pathname === "/mooc-ans/android/mtaskmsgspecial" && params.get("type") === "work"));
+  const mobileExam = task.kind === "exam" && link.pathname.startsWith("/exam-ans/exam/phone/");
+  if (!mobileWork && !mobileExam) return task.url;
 
-  const courseId = params.get("courseId") || params.get("courseid");
+  const courseId = params.get("courseId") || params.get("courseid") || params.get("moocId");
   const classId = params.get("clazzId") || params.get("clazzid") || params.get("classId") || params.get("classid");
-  if (!/^\d+$/.test(courseId) || !/^\d+$/.test(classId)) return desktopWorkList;
+  if (!/^\d+$/.test(courseId) || !/^\d+$/.test(classId)) return mobileWork ? desktopWorkList : loginUrl;
+  if (mobileWork) return coursePage(courseId, classId, "8");
 
-  return coursePage(courseId, classId, "8");
+  const examId = params.get("taskrefId") || params.get("examId") || params.get("examid");
+  if (link.pathname !== "/exam-ans/exam/phone/task-exam" || !/^\d+$/.test(examId) ||
+      !isPending(task) || isOverdue(task, Date.now())) {
+    return coursePage(courseId, classId, "9");
+  }
+
+  // Chaoxing resolves cpi from the signed-in course membership when the list omits it.
+  const examPage = new URL("/exam-ans/exam/test/examcode/examnotes", desktopOrigin);
+  examPage.search = new URLSearchParams({ courseId, classId, examId });
+  const cpi = params.get("cpi");
+  if (/^\d+$/.test(cpi)) examPage.searchParams.set("cpi", cpi);
+  return examPage.href;
 }
 
 function coursePage(courseId, classId, pageHeader) {

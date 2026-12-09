@@ -150,7 +150,9 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     [chaoxingKey]: { ...snapshot([
       makeTask("late-hours", cx, course, "todo", -5),
       makeTask("late-days", cx, course, "todo", -49),
-      makeTask("unknown", cx, course, "unknown", 26),
+      makeTask("unknown", cx, course, "unknown", 26, {
+        url: "https://mooc1-api.chaoxing.com/exam-ans/exam/phone/task-exam?taskrefId=33&courseId=11&classId=22&from=examlist"
+      }),
       makeTask("drawn", cx, "已完成课程", "unknown", 28),
       makeTask("synced-done", cx, "已完成课程", "done", 30),
       makeTask("estimated", cx, "旧数据课程", "todo", null, { deadlineText: "剩余2天" }),
@@ -219,6 +221,10 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.match(await read(`${taskRow("estimated")} .deadline-date`), /^约 /);
   assert.equal(await evaluate(() => document.querySelector('[data-task-id="estimated"] td[title]').title), "剩余2天");
   assert.equal(await evaluate(() => document.querySelector('[data-task-id="urgent"] .task-title').href), "https://example.com/tasks/urgent");
+  assert.equal(
+    await evaluate(() => document.querySelector('[data-task-id="unknown"] .task-title').href),
+    "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examnotes?courseId=11&classId=22&examId=33"
+  );
 
   const thumbAligned = () => {
     const thumb = document.getElementById("platform-thumb").getBoundingClientRect();
