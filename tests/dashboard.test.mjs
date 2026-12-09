@@ -132,7 +132,8 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     Date.now = () => ${now};
     if (chrome.permissions) {
       chrome.permissions.contains = async ({ origins }) =>
-        !origins[0].includes("mobilelearn") && origins[0] !== "https://www.educoder.net/*";
+        !origins[0].includes("mobilelearn") &&
+        !["https://www.educoder.net/*", "https://onlineweb.zhihuishu.com/*"].includes(origins[0]);
       chrome.permissions.request = async ({ origins }) => { window.requestedOrigin = origins[0]; return false; };
       chrome.tabs.create = async ({ url }) => { window.openedPlatform = url; return { id: 1 }; };
       chrome.tabs.get = async () => ({ url: window.openedPlatform, status: "complete" });
@@ -144,7 +145,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     }` });
   await resize(1440);
   await navigate();
-  const ready = () => document.querySelectorAll(".source").length === 5;
+  const ready = () => document.querySelectorAll(".source").length === 6;
   await waitFor(ready);
   await evaluate(async saved => chrome.storage.local.set(saved), {
     [chaoxingKey]: { ...snapshot([
@@ -339,11 +340,12 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.equal(await stored("unknown"), undefined);
   assert.equal(await badge("unknown"), "待确认");
 
-  const platformStyles = await evaluate(() => [...document.querySelectorAll('.source[data-platform]:not([data-platform="educoder"])')].map(card => {
-    const source = document.querySelector(`.task-source[data-platform="${card.dataset.platform}"]`);
+  const platformStyles = await evaluate(platformIds => platformIds.map(id => {
+    const card = document.querySelector(`.source[data-platform="${id}"]`);
+    const source = document.querySelector(`.task-source[data-platform="${id}"]`);
     return [getComputedStyle(card.querySelector(".source-mark")).color, getComputedStyle(source, "::before").backgroundColor,
       card.classList.contains("source-warning"), card.querySelector(".source-alert")?.textContent ?? null];
-  }));
+  }), [cx, mooc, rain]);
   assert.deepEqual(platformStyles, [
     ["rgb(117, 71, 214)", "rgb(117, 71, 214)", false, null],
     ["rgb(57, 128, 72)", "rgb(57, 128, 72)", true, "登录已失效，请重新登录。"],
@@ -351,7 +353,8 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   ]);
   assert.equal(await read(".source-placeholder h3"), "接入新平台");
   assert.equal(await read('.source[data-platform="educoder"] h3'), "头歌");
-  assert.equal(await evaluate(() => document.querySelectorAll(".platform-option").length), 5);
+  assert.equal(await read('.source[data-platform="zhihuishu"] h3'), "智慧树");
+  assert.equal(await evaluate(() => document.querySelectorAll(".platform-option").length), 6);
   assert.equal(await evaluate(() => getComputedStyle(document.querySelector('[data-task-id="urgent"] td')).boxShadow.includes("3px")), true);
 
   await resize(1020, 1500);
