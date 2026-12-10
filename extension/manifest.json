@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "课业待办",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "大学作业 ALL in one。",
   "permissions": ["scripting", "storage"],
   "optional_host_permissions": [
