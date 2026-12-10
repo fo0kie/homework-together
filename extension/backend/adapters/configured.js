@@ -65,10 +65,10 @@ async function readConfiguredPage(config, origin) {
 }
 
 export function createConfiguredAdapter(config) {
-  const { id, name, entryUrl, loginUrl, selectors, taskIdAttribute, kind } = config;
+  const { id, name, entryUrl, loginUrl, iconUrl, iconDataUrl, selectors, taskIdAttribute, kind } = config;
   const origin = new URL(entryUrl).origin;
   return {
-    id, name, entryUrl, loginUrl,
+    id, name, entryUrl, loginUrl, iconUrl, iconDataUrl,
     origins: [origin + "/*"],
     configured: true,
     readAll({ readPage }) {

@@ -32,6 +32,7 @@ async function openDashboard(t) {
   });
 
   const pending = new Map();
+  const eventHandlers = new Map();
   const fail = error => {
     for (const { reject } of pending.values()) reject(error);
     pending.clear();
@@ -44,7 +45,8 @@ async function openDashboard(t) {
     const messages = buffer.split("\0");
     buffer = messages.pop();
     for (const message of messages) {
-      const { id, result, error } = JSON.parse(message);
+      const { id, result, error, method, params } = JSON.parse(message);
+      if (method) eventHandlers.get(method)?.(params);
       const request = pending.get(id);
       if (!request) continue;
       pending.delete(id);
@@ -109,7 +111,8 @@ async function openDashboard(t) {
     width, height, deviceScaleFactor: 1, mobile: false
   });
   const navigate = () => page("Page.navigate", { url: `chrome-extension://${id}/dashboard.html` });
-  return { send, page, evaluate, waitFor, click, pointerClick, press, resize, navigate };
+  const onEvent = (method, handler) => eventHandlers.set(method, handler);
+  return { send, page, onEvent, evaluate, waitFor, click, pointerClick, press, resize, navigate };
 }
 
 const skip = chromePath ? false : "Chrome unavailable. Set CHROME_BIN to run the browser regression.";
@@ -384,7 +387,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
         relative.right < row.getBoundingClientRect().right && getComputedStyle(row).borderLeftWidth === "3px" &&
         getComputedStyle(row.firstElementChild).boxShadow === "none" &&
         document.querySelector(".source-placeholder").offsetTop > document.querySelector('.source[data-platform="yuketang"]').offsetTop &&
-        document.documentElement.scrollWidth === innerWidth &&
+        document.documentElement.scrollWidth === document.documentElement.clientWidth &&
         getComputedStyle(document.querySelector('[data-task-id="mobile-unknown"] .task-status-actions')).opacity === "1";
     }), true, `card layout at ${width}px`);
     await click("#course-trigger");
@@ -422,13 +425,192 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   await waitFor(async () => (await chrome.storage.local.get("rainRegion")).rainRegion === "standard");
   await waitFor(() => !document.querySelector(".rain-settings select").disabled);
   assert.equal(await evaluate(() => document.querySelector(".school-settings input").value), "");
+
+  await resize(1440, 4000);
+  await waitFor(() => getComputedStyle(document.querySelector("#page-jump")).visibility === "hidden");
+  await resize(1440, 520);
+  assert.equal(await evaluate(() => document.querySelector("#page-jump").hasAttribute("data-visible")), false);
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await evaluate(() => window.scrollTo(0, (document.scrollingElement.scrollHeight - innerHeight) / 2));
+  const pageJumpLabel = label => waitFor(label => {
+    const button = document.querySelector("#page-jump");
+    return button.getAttribute("aria-label") === label && getComputedStyle(button).visibility === "visible";
+  }, label);
+  await pageJumpLabel("跳到底部");
+  await evaluate(async () => {
+    const button = document.querySelector("#page-jump");
+    await Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished));
+  });
+  const sampleJumpAnimation = delta => evaluate(async delta => {
+    const button = document.querySelector("#page-jump");
+    window.scrollBy(0, delta);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const animations = button.getAnimations({ subtree: true });
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = animation.effect.getTiming().duration / 2;
+    }
+    const paths = [...button.querySelectorAll("path")].map(path => {
+      const style = getComputedStyle(path);
+      const offset = style.transform === "none" ? 0 : new DOMMatrix(style.transform).m42;
+      return [Math.round(offset * 100) / 100, Math.round(Number(style.opacity) * 100) / 100];
+    });
+    for (const animation of animations) animation.finish();
+    return { count: animations.length, paths };
+  }, delta);
+  assert.deepEqual(await sampleJumpAnimation(-60), { count: 5, paths: [[-4, 1], [-2, 0.75], [6, 0.25]] });
+  await pageJumpLabel("回到顶部");
+  assert.deepEqual(await sampleJumpAnimation(60), { count: 5, paths: [[-12, 1], [-6, 0.25], [2, 0.75]] });
+  await pageJumpLabel("跳到底部");
+  await pointerClick("#page-jump");
+  await waitFor(() => {
+    const { scrollHeight, scrollTop, clientHeight } = document.scrollingElement;
+    return scrollHeight - scrollTop - clientHeight <= 1 &&
+      !document.querySelector("#page-jump").hasAttribute("data-visible");
+  });
+  await evaluate(() => window.scrollBy(0, -60));
+  await pageJumpLabel("回到顶部");
+  await evaluate(() => document.querySelector("#page-jump").focus());
+  await press("Enter", 13);
+  await waitFor(() => scrollY <= 1 && !document.querySelector("#page-jump").hasAttribute("data-visible"));
+  await resize(320, 680);
+  await evaluate(() => window.scrollBy(0, 60));
+  await pageJumpLabel("跳到底部");
+  assert.equal(await evaluate(() => {
+    const button = document.querySelector("#page-jump").getBoundingClientRect();
+    return button.right > innerWidth - 24 && button.right <= innerWidth &&
+      button.bottom > innerHeight - 24 && button.bottom <= innerHeight;
+  }), true);
+});
+
+test("rapid platform switching retargets the moving thumb and keeps the dashboard in place", { skip, timeout: 15000 }, async t => {
+  const { page, evaluate, waitFor, navigate, resize } = await openDashboard(t);
+  await resize(1440, 1250);
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await navigate();
+  await waitFor(() => document.querySelector("#platform-options input:checked"));
+  await evaluate(async () => {
+    const now = Date.now();
+    const snapshot = (platform, count) => ({
+      status: "ok", lastSuccessAt: now,
+      tasks: Array.from({ length: count }, (_, index) => ({
+        id: `${platform}:${index}`, platform, title: `任务 ${index}`, course: "测试课程",
+        kind: "homework", status: "todo", dueAt: now + 86400000, url: `https://example.com/tasks/${index}`
+      }))
+    });
+    await chrome.storage.local.set({
+      "tasks:chaoxing:mooc1-api.chaoxing.com": snapshot("chaoxing", 6),
+      "tasks:icourse163:www.icourse163.org": snapshot("icourse163", 65)
+    });
+  });
+  await page("Page.reload");
+  await waitFor(() => document.querySelectorAll("#task-list tr").length === 71);
+  await evaluate(() => {
+    const classicScrollbar = document.createElement("style");
+    classicScrollbar.textContent = "html::-webkit-scrollbar { width: 18px; }";
+    document.head.append(classicScrollbar);
+  });
+  const position = () => evaluate(() => ({
+    overflowing: document.scrollingElement.scrollHeight > innerHeight,
+    gutter: innerWidth - document.body.getBoundingClientRect().width,
+    left: [".topbar-inner", "#task-board", ".connections"].map(selector => document.querySelector(selector).getBoundingClientRect().left)
+  }));
+  const all = await position();
+  assert.equal(all.overflowing, true);
+  assert.equal(all.gutter, 18);
+
+  await evaluate(() => {
+    document.querySelector('#platform-options label:has(input[value="chaoxing"])').click();
+    const [animation] = document.querySelector("#platform-thumb").getAnimations();
+    animation.pause();
+    animation.currentTime = 65;
+  });
+  await waitFor(() => document.querySelectorAll("#task-list tr").length === 6);
+  assert.deepEqual(await position(), { ...all, overflowing: false });
+
+  const retarget = platform => evaluate(platform => {
+    const thumb = document.querySelector("#platform-thumb");
+    const measure = node => {
+      const { left, width } = node.getBoundingClientRect();
+      return { left, width };
+    };
+    const [previous] = thumb.getAnimations();
+    const before = measure(thumb);
+    const option = document.querySelector(`#platform-options label:has(input[value="${platform}"])`);
+    option.click();
+    const animations = thumb.getAnimations();
+    const [next] = animations;
+    next.pause();
+    next.currentTime = 0;
+    const start = measure(thumb);
+    next.currentTime = 65;
+    return {
+      before, start, moving: measure(thumb), target: measure(option), activeAnimations: animations.length,
+      previousCancelled: previous.playState === "idle", timing: next.effect.getTiming()
+    };
+  }, platform);
+  for (const [platform, direction] of [["icourse163", 1], ["", -1]]) {
+    const { before, start, moving, target, activeAnimations, previousCancelled, timing } = await retarget(platform);
+    assert.equal(activeAnimations, 1);
+    assert.equal(previousCancelled, true);
+    assert.ok(Math.abs(start.left - before.left) < 0.1);
+    assert.ok(Math.abs(start.width - before.width) < 0.1);
+    assert.ok((moving.left - start.left) * direction > 1);
+    assert.ok((target.left - moving.left) * direction > 1);
+    assert.equal(timing.duration, 240);
+    assert.equal(timing.easing, "cubic-bezier(0.2, 0.7, 0.3, 1)");
+  }
+  await evaluate(async () => {
+    const [animation] = document.querySelector("#platform-thumb").getAnimations();
+    animation.play();
+    await animation.finished;
+  });
+  await waitFor(() => document.querySelectorAll("#task-list tr").length === 71);
+  assert.deepEqual(await position(), all);
+  assert.equal(await evaluate(() => {
+    const thumb = document.querySelector("#platform-thumb").getBoundingClientRect();
+    const option = document.querySelector("#platform-options input:checked").closest("label").getBoundingClientRect();
+    return Math.abs(thumb.left - option.left) < 1 && Math.abs(thumb.width - option.width) < 1;
+  }), true);
+
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  assert.equal(await evaluate(() => {
+    const option = document.querySelector('#platform-options label:has(input[value="chaoxing"])');
+    option.click();
+    const thumb = document.querySelector("#platform-thumb");
+    return thumb.getAnimations().length === 0 &&
+      Math.abs(thumb.getBoundingClientRect().left - option.getBoundingClientRect().left) < 1;
+  }), true);
 });
 
 test("the connection form registers a platform and its page adapter supplies dashboard tasks", { skip, timeout: 25000 }, async t => {
-  const { send, page, evaluate, waitFor, click, pointerClick, resize, navigate } = await openDashboard(t);
+  const { send, page, onEvent, evaluate, waitFor, click, pointerClick, resize, navigate } = await openDashboard(t);
   const taskOrigin = "https://courses.fixture.test";
   const loginUrl = "https://accounts.fixture.test/sign-in";
+  const loginIcon = new URL("/favicon.ico", loginUrl).href;
+  const taskIcon = taskOrigin + "/favicon.ico";
+  const customIcon = "https://images.fixture.test/logo.svg";
+  const missingIcon = "https://images.fixture.test/missing.svg";
+  const localImage = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128"><rect width="256" height="128" fill="blue"/></svg>';
+  const preview = "#platform-icon-preview";
   const card = '.source[data-platform="campus_lms"]';
+  const cardMark = card + " .source-mark";
+  const imageBody = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="green"/></svg>').toString("base64");
+  const availableImages = new Set([loginIcon, taskIcon, customIcon]);
+  onEvent("Fetch.requestPaused", async ({ requestId, request }) => {
+    const found = availableImages.has(request.url);
+    await page("Fetch.fulfillRequest", {
+      requestId, responseCode: found ? 200 : 404,
+      responseHeaders: [{ name: "Content-Type", value: "image/svg+xml" }], body: found ? imageBody : ""
+    });
+  });
+  await page("Fetch.enable", { patterns: [{ urlPattern: "https://*.fixture.test/*", resourceType: "Image" }] });
+  const waitForIcon = (mark, url) => waitFor((mark, url) => {
+    const element = document.querySelector(mark);
+    const image = element?.querySelector("img");
+    return image?.src === url && !image.hidden && image.naturalWidth > 0 &&
+      getComputedStyle(element.querySelector(".icon")).display === "none";
+  }, mark, url);
   await page("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (chrome.permissions) {
       chrome.permissions.contains = async ({ origins }) =>
@@ -455,6 +637,16 @@ test("the connection form registers a platform and its page adapter supplies das
 
   await resize(320);
   assert.equal(await evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
+  assert.equal(await evaluate(() => {
+    const preview = document.querySelector("#platform-icon-preview");
+    const permission = document.querySelector("#site-permission");
+    const address = document.querySelector("#icon-url");
+    const mark = preview.getBoundingClientRect();
+    const field = permission.getBoundingClientRect();
+    return preview.closest("fieldset") === permission.closest("fieldset") &&
+      mark.top > field.bottom && mark.left >= field.left && mark.right < address.getBoundingClientRect().left;
+  }), true);
+  assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), false);
   const templatePath = "/backend/adapters/adapter-template.js";
   const templateUrl = await evaluate(path => new URL(path, location.href).href, templatePath);
   await pointerClick(".template-preview");
@@ -485,8 +677,17 @@ test("the connection form registers a platform and its page adapter supplies das
       const input = document.getElementById("platform-form").elements[name];
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }, fields);
+  const chooseIconFile = (content, type) => evaluate((content, type) => {
+    const file = document.querySelector("#icon-file");
+    const selection = new DataTransfer();
+    selection.items.add(new File([content], "campus.svg", { type }));
+    file.files = selection.files;
+    file.dispatchEvent(new Event("change", { bubbles: true }));
+    return document.getElementById("save-platform").disabled;
+  }, content, type);
   await fill({
     id: "chaoxing", name: "测试课程平台", entryUrl: "https://*/*", loginUrl,
     rows: ".task", title: "[", link: "a[href]", course: ".course", status: ".status",
@@ -498,16 +699,47 @@ test("the connection form registers a platform and its page adapter supplies das
   await click("#save-platform");
   assert.ok(await evaluate(() => document.querySelector('[name="title"]').validity.customError));
   assert.equal(await evaluate(() => document.getElementById("site-permission").value), taskOrigin + "/*");
+  await waitForIcon(preview, loginIcon);
+  await fill({ loginUrl: "" });
+  await waitForIcon(preview, taskIcon);
+  await fill({ loginUrl, iconUrl: missingIcon });
+  await waitForIcon(preview, loginIcon);
   await fill({ title: ".title" });
+  await fill({ course: "[" });
+  await click("#save-platform");
+  assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), true);
+  assert.ok(await evaluate(() => document.querySelector('[name="course"]').validity.customError));
+  await fill({ course: ".course" });
+  await fill({ iconUrl: "http://images.fixture.test/logo.svg" });
+  await click("#save-platform");
+  assert.ok(await evaluate(() => document.getElementById("icon-url").validity.customError));
+  await fill({ iconUrl: customIcon });
+  await waitForIcon(preview, customIcon);
   await click("#save-platform");
   await waitFor(() => document.getElementById("connect-message")?.textContent.includes("内置平台"));
 
+  await page("Page.setInterceptFileChooserDialog", { enabled: true });
+  const fileChooser = new Promise(resolve => onEvent("Page.fileChooserOpened", resolve));
+  await pointerClick(".connect-icon-upload span");
+  assert.equal((await fileChooser).mode, "selectSingle");
+  await page("Page.setInterceptFileChooserDialog", { enabled: false });
+  await chooseIconFile("broken image", "image/svg+xml");
+  await waitFor(() => document.getElementById("icon-file-message").textContent.includes("无法读取"));
+  await waitForIcon(preview, customIcon);
+  assert.equal(await chooseIconFile(localImage, "image/svg+xml"), true);
+  await waitFor(() => {
+    const image = document.querySelector("#platform-icon-preview img");
+    return image?.src.startsWith("data:image/png;base64,") && !image.hidden &&
+      image.naturalWidth === 128 && image.naturalHeight === 64;
+  });
+  const localIcon = await evaluate(() => document.querySelector("#platform-icon-preview img").src);
   await fill({ id: "campus_lms" });
   await click("#save-platform");
   await waitFor(selector => document.querySelector(selector), card);
+  await waitForIcon(cardMark, localIcon);
   assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
   assert.ok(await evaluate(() => document.querySelector('input[name="platform"][value="campus_lms"]')));
-  assert.equal(await evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
+  assert.equal(await evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), true);
   assert.equal(await evaluate(selector => document.querySelector(selector + " .source-state").textContent, card), "未连接");
 
   const connect = card + " .source-controls button:first-child";
@@ -555,11 +787,31 @@ test("the connection form registers a platform and its page adapter supplies das
   await waitFor(() => document.getElementById("save-platform")?.textContent === "保存接入");
   assert.equal(await evaluate(() => document.querySelector('[name="id"]').readOnly), true);
   assert.equal(await evaluate(() => document.querySelector('[name="rows"]').value), ".task");
-  await fill({ name: "已更新课程平台" });
+  assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), true);
+  assert.equal(await evaluate(() => document.getElementById("icon-url").value), customIcon);
+  await waitForIcon(preview, localIcon);
+  await click("#remove-icon-file");
+  await waitForIcon(preview, customIcon);
+  await fill({ name: "已更新课程平台", iconUrl: "" });
   await click("#save-platform");
   await waitFor(selector => document.querySelector(selector + " h3")?.textContent === "已更新课程平台", card);
+  await waitForIcon(cardMark, loginIcon);
   assert.equal(await evaluate(() => document.querySelectorAll('.source[data-platform="campus_lms"]').length), 1);
   assert.equal(await evaluate(() => document.querySelector("#task-list .task-title")?.textContent), "图的遍历");
+
+  availableImages.delete(loginIcon);
+  await evaluate(async () => {
+    const key = "configured-platforms";
+    const { [key]: configs } = await chrome.storage.local.get(key);
+    delete configs[0].iconUrl;
+    delete configs[0].iconDataUrl;
+    await chrome.storage.local.set({ [key]: configs });
+  });
+  await page("Page.reload", { ignoreCache: true });
+  await waitFor(mark => {
+    const element = document.querySelector(mark);
+    return element && !element.querySelector("img") && getComputedStyle(element.querySelector(".icon")).display !== "none";
+  }, cardMark);
 });
 
 test("submitted Chaoxing course tasks are hidden and unresolved ones keep both manual choices", { skip, timeout: 20000 }, async t => {

@@ -16,6 +16,8 @@
     "https://onlineweb.zhihuishu.com/*",
     "https://wenda.zhihuishu.com/*",
     "https://ai-smart-course-student-pro.zhihuishu.com/*",
+    "https://hike-teaching-center.polymas.com/*",
+    "https://onlineexamh5new.zhihuishu.com/*",
     "https://*/*"
   ],
   "action": { "default_title": "打开课业待办" },

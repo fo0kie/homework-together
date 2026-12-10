@@ -89,6 +89,10 @@ export async function createPlatforms(rainRegion, schoolId) {
     id: adapter.id,
     name: adapter.name,
     configured: adapter.configured ?? false,
+    iconUrl: adapter.iconUrl,
+    iconDataUrl: adapter.iconDataUrl,
+    loginUrl: adapter.loginUrl,
+    entryUrl: adapter.entryUrl,
     taskPage: task => adapter.taskPage?.(task) ?? task.url,
     async loadState() {
       const [state, extra] = await Promise.all([

@@ -18,6 +18,9 @@
   --page-max: 1180px;
 }
 
+/* Keep the same viewport width when filtering makes the task list shorter. */
+html.dashboard { overflow-y: scroll; }
+
 * { box-sizing: border-box; }
 body, h1, h2, h3, p { margin: 0; }
 [hidden] { display: none !important; }
@@ -191,7 +194,6 @@ h2 { font-size: clamp(19px, 1.7vw, 22px); line-height: 1.2; letter-spacing: -.03
   width: 0;
   border-radius: 999px;
   background: var(--accent);
-  transition: transform .24s cubic-bezier(.2, .7, .3, 1), width .24s cubic-bezier(.2, .7, .3, 1);
 }
 .platform-option { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .platform-option span {
@@ -409,7 +411,9 @@ select:disabled { color: var(--muted); cursor: default; }
   background: var(--platform-soft, var(--accent-soft));
   color: var(--platform-color, var(--accent));
 }
-.source-mark .icon { width: 62%; height: 62%; }
+.source-mark .icon, .platform-image { width: 62%; height: 62%; }
+.platform-image { object-fit: contain; }
+.platform-image:not([hidden]) + .icon { display: none; }
 .source-info { display: grid; gap: 2px; min-width: 0; }
 .source h3 { font-size: clamp(15px, 1.3vw, 18px); line-height: 1.22; overflow-wrap: anywhere; }
 .source p { color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -657,6 +661,39 @@ tr:hover .task-status-control .badge, tr:has(:focus-visible) .task-status-contro
 .toast button:hover { background: #7547d6; }
 .toast button:focus-visible { outline-color: #fff; }
 
+.page-jump {
+  /* This curve gives position = time squared, so velocity increases linearly. */
+  --jump-easing: cubic-bezier(.333333, 0, .666667, .333333);
+  position: fixed;
+  z-index: 2;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: grid;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 4px 16px #211b2b1a;
+  font-size: 20px;
+}
+
+.page-jump:not([data-visible]) { visibility: hidden; }
+.page-jump:hover { background: var(--accent-soft); }
+body:has(.toast:not([hidden])) .page-jump { margin-bottom: 52px; }
+
+.page-jump .icon path {
+  transition: transform 280ms var(--jump-easing), opacity 280ms var(--jump-easing);
+}
+
+.page-jump-up { opacity: 0; transform: translateY(8px); }
+.page-jump[data-direction="up"] .page-jump-bar { transform: translateY(-16px); }
+.page-jump[data-direction="up"] .page-jump-down { opacity: 0; transform: translateY(-8px); }
+.page-jump[data-direction="up"] .page-jump-up { opacity: 1; transform: translateY(0); }
+
 @media (hover: none) {
   .task-status-control .badge { visibility: hidden; }
   .task-status-actions { opacity: 1; pointer-events: auto; }
@@ -729,5 +766,5 @@ tr:hover .task-status-control .badge, tr:has(:focus-visible) .task-status-contro
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .platform-thumb, .platform-option span { transition: none; }
+  .platform-option span, .page-jump .icon path { transition: none; }
 }

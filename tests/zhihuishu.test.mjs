@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { readZhihuishuFlipPage } from "../extension/backend/adapters/zhihuishu-flip.js";
 import { readZhihuishuPage, zhihuishuAdapter } from "../extension/backend/adapters/zhihuishu.js";
 
 function evaluateReader(view, component, course) {
@@ -22,34 +23,57 @@ test("Wisdom Tree discovers flip courses beyond the homepage and verifies the sm
       async getAiCourseList(params) {
         calls.push(JSON.stringify(params));
         return { status: 200, rt: [] };
-      }
+      },
+      async getAgentCourseListApi() { return { code: 200, data: { total: 0 } }; },
+      async queryShareCourseInfo() { return { code: 200, result: { totalCount: 0 } }; }
     }
   };
   const result = JSON.parse(JSON.stringify(await evaluateReader("courses", component)));
   assert.deepEqual(result, { status: "ok", flip: [{ courseId: 101, name: first.courseName },
-    { courseId: 102, name: second.courseName }], smart: [] });
+    { courseId: 102, name: second.courseName }], smart: [], agent: [], shared: [] });
   assert.deepEqual(calls, ['{"pageNum":1,"pageSize":5}', '{"pageNum":2,"pageSize":5}', '{"status":3}']);
 });
 
-test("Wisdom Tree preserves the flip assignment data and rejects a repeated page", async () => {
-  const sample = { homeworkId: 1, title: "单元作业", status: 4, paperId: 33, endTime: 1795874400000 };
-  const homeworkData = Array.from({ length: 20 }, (_, index) => ({ ...sample, homeworkId: index + 1 }));
+test("Wisdom Tree discovers AI course routes and both active and completed shared courses", async () => {
+  const course = (recruitId, courseType = 1) => ({ courseId: 1001, recruitId, courseName: `共享课 ${recruitId}`, courseType });
+  const agent = { courseId: "agent-A", courseName: "AI 智课", courseType: "hikeAiCourse" };
   const component = {
-    $api: { async getHomeworkList(params) {
-      assert.equal(params.completeTab, 0);
-      const list = params.pageIndex === 1 ? homeworkData : [{ ...sample, homeworkId: 21 }];
-      return { status: "200", rt: { rowCount: 21, list } };
-    } }
+    courseList: [], pageData: { pageNum: 1, pageSize: 5 }, filpLoading: false, authMsg: { schoolId: 42 },
+    $api: {
+      async getFilpCourseListApi() { return { status: 200, rt: { totalPages: 0, pageList: [] } }; },
+      async getAiCourseList() { return { status: 200, rt: [] }; },
+      async getAgentCourseListApi({ page }) {
+        return { code: 200, data: { total: "2", list: [page === 1 ? agent : { ...agent, isFrozen: 1 }] } };
+      },
+      async querySchoolCustomizationConfig({ schoolId, courseId, courseType, clientType, configType }) {
+        assert.deepEqual([schoolId, courseId, courseType, clientType, configType],
+          [42, "agent-A", "hikeAiCourse", "STUDENT", "REDIRECT"]);
+        return { code: 200, data: { value: { url:
+          "https://hike-teaching-center.polymas.com/custom-stu-hike/agent-course-full/agent-A/stu/course-home" } } };
+      },
+      async queryShareCourseInfo({ status }) {
+        const courseOpenDtos = status === 0 ? [course(501)] : [course(502), course(503, 5)];
+        return { code: 200, result: { totalCount: courseOpenDtos.length, courseOpenDtos } };
+      }
+    }
   };
-  const course = { courseId: "101" };
-  const result = await evaluateReader("flip", component, course);
+  const result = JSON.parse(JSON.stringify(await evaluateReader("courses", component)));
   assert.equal(result.status, "ok");
-  assert.equal(result.tasks.length, 21);
-  assert.equal(result.tasks[20].endTime, sample.endTime);
+  assert.deepEqual(result.agent.map(record => record.courseId), ["agent-A"]);
+  assert.deepEqual(result.shared.map(record => record.recruitId), [501, 502]);
 
-  component.$api.getHomeworkList = async params => ({ status: "200", rt: { rowCount: 21,
-    list: params.pageIndex === 1 ? homeworkData : [sample] } });
-  assert.equal((await evaluateReader("flip", component, course)).status, "partial");
+  const visited = [];
+  const sync = await zhihuishuAdapter.readAll({ readPage: async (url, _reader, [view, item]) => {
+    if (view === "courses") return result;
+    visited.push([view, item.courseId, url]);
+    return { status: "ok", tasks: [] };
+  } });
+  assert.deepEqual(sync, { status: "ok", rows: [] });
+  assert.deepEqual(visited, [
+    ["agent", "agent-A", "https://hike-teaching-center.polymas.com/custom-stu-hike/agent-course-full/agent-A/stu/task"],
+    ["shared", "1001", "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList?eid=501"],
+    ["shared", "1001", "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList?eid=502"]
+  ]);
 });
 
 test("Wisdom Tree merges the two course families with distinct statuses, dates and task destinations", async () => {
@@ -57,11 +81,11 @@ test("Wisdom Tree merges the two course families with distinct statuses, dates a
   const flip = "https://wenda.zhihuishu.com/stu/courseInfo/homeworkExam?courseId=101";
   const smart = "https://ai-smart-course-student-pro.zhihuishu.com/singleCourse/taskAndExam/101/21";
   const result = await zhihuishuAdapter.readAll({ readPage: async (url, reader, [view], { world }) => {
-    assert.equal(reader, readZhihuishuPage);
+    assert.equal(reader, view === "flip" ? readZhihuishuFlipPage : readZhihuishuPage);
     assert.equal(world, "MAIN");
     if (view === "courses") {
       assert.equal(url, portal);
-      return { status: "ok", flip: [{ courseId: 101, name: "翻转课" }], smart: [
+      return { status: "ok", flip: [{ courseId: 101, name: "翻转课" }], agent: [], shared: [], smart: [
         { name: "智慧课程", url: "https://ai-smart-course-student-pro.zhihuishu.com/singleCourse/knowledgeStudy/101/21" }
       ] };
     }

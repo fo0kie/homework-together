@@ -8,51 +8,103 @@
   <link rel="stylesheet" href="frontend/connect.css">
   <script type="module" src="frontend/connect.js"></script>
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner"><span>课业待办</span></div>
-  </header>
-  <main class="page connect-page">
-    <div class="connect-heading">
-      <a class="connect-back" href="dashboard.html">← 返回看板</a>
-      <h1 id="connect-title">接入新平台</h1>
-      <p>填写一个登录后能看到任务列表的 HTTPS 网页。添加后，在看板上连接平台并刷新任务。</p>
+<body class="connect-body">
+  <header class="connect-topbar">
+    <div class="connect-shell connect-nav">
+      <a class="connect-brand" href="dashboard.html" aria-label="课业待办首页">
+        <span class="brand-mark">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h12a2 2 0 0 1 2 2v12M3 7h14v9l-5 5H5a2 2 0 0 1-2-2zM7 11h6m-6 4 2 2 3-3"/></svg>
+        </span>
+        课业待办
+      </a>
+      <a class="connect-back" href="dashboard.html">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16"/></svg>
+        返回看板
+      </a>
     </div>
+  </header>
+
+  <main class="connect-shell connect-page">
+    <header class="connect-heading">
+      <h1 id="connect-title">接入新平台</h1>
+      <p id="connect-intro">添加一个登录后可查看任务的网页，把待办汇总到看板。</p>
+    </header>
 
     <div class="connect-layout">
-      <form id="platform-form" class="connect-form panel">
-        <fieldset>
-          <legend>平台信息</legend>
-          <div class="connect-fields">
+      <form id="platform-form" class="connect-form">
+        <section class="connect-card" aria-labelledby="platform-info-title">
+          <header class="connect-section-heading">
+            <span class="connect-section-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h5m-5 3h8"/></svg>
+            </span>
+            <h2 id="platform-info-title">平台信息</h2>
+          </header>
+          <fieldset aria-labelledby="platform-info-title" class="connect-fields">
             <label>
               <span>平台名称</span>
               <input id="name" name="name" required maxlength="60" placeholder="例如 校园课程平台">
             </label>
             <label>
               <span>平台标识</span>
-              <input id="id" name="id" required maxlength="40" pattern="[a-z][a-z0-9_]*" placeholder="例如 campus_lms" aria-describedby="id-help">
-              <small id="id-help">以小写字母开头，可含数字和下划线</small>
+              <input id="id" name="id" required maxlength="40" pattern="[a-z][a-z0-9_]*" placeholder="campus_lms" aria-describedby="id-help">
+              <small id="id-help">小写字母开头，可含数字和下划线</small>
             </label>
-            <label class="connect-wide">
+            <label>
               <span>任务列表地址</span>
               <input id="entry-url" name="entryUrl" type="url" required placeholder="https://courses.example/tasks">
             </label>
-            <label class="connect-wide">
+            <label>
               <span>官网登录地址 <small>选填</small></span>
               <input id="login-url" name="loginUrl" type="url" placeholder="留空时使用任务列表地址">
             </label>
-            <label class="connect-wide">
+            <label class="connect-wide connect-permission">
               <span>站点权限</span>
-              <input id="site-permission" type="text" readonly placeholder="由任务列表地址自动生成" aria-describedby="site-help">
-              <small id="site-help">在看板点击「连接」时，由浏览器请求此站点的访问权限。</small>
+              <input id="site-permission" type="text" readonly placeholder="根据任务列表地址生成" aria-describedby="site-help">
+              <small id="site-help">在看板点击「连接」时，浏览器会请求该站点的访问权限。</small>
             </label>
-          </div>
-        </fieldset>
+            <div class="connect-icon-picker connect-wide" role="group" aria-labelledby="icon-label">
+              <span id="platform-icon-preview" class="source-mark" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-3-9-2v14c3-1 6 0 9 2 3-2 6-3 9-2V4c-3-1-6 0-9 2zm0 0v14"/></svg>
+              </span>
+              <div class="connect-icon-fields">
+                <div class="connect-icon-heading">
+                  <div>
+                    <h3 id="icon-label">平台图标</h3>
+                    <p id="icon-help">优先使用本地图片，其次用图片链接，两项都留空时使用官网图标。</p>
+                  </div>
+                  <div class="connect-icon-actions">
+                    <label class="connect-icon-upload">
+                      <input id="icon-file" name="iconFile" class="visually-hidden" type="file" accept="image/*,.ico" disabled
+                        aria-describedby="icon-help icon-file-message">
+                      <span class="connect-secondary">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+                        上传本地图片
+                      </span>
+                    </label>
+                    <button id="remove-icon-file" class="connect-link-button" type="button" hidden>移除本地图标</button>
+                  </div>
+                </div>
+                <label>
+                  <span class="visually-hidden">平台图标的 HTTPS 图片地址</span>
+                  <input id="icon-url" name="iconUrl" type="url" placeholder="HTTPS 图片地址（选填）" aria-describedby="icon-help">
+                </label>
+                <small id="icon-file-message" role="status"></small>
+              </div>
+            </div>
+          </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>任务读取规则</legend>
-          <p class="connect-field-help">在任务网页上右键一个条目，选择「检查」，用元素的类名或属性填写 CSS 选择器。链接需指向同站点的任务。</p>
-          <div class="connect-fields">
+        <section class="connect-card" aria-labelledby="task-rules-title">
+          <header class="connect-section-heading">
+            <span class="connect-section-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg>
+            </span>
+            <div>
+              <h2 id="task-rules-title">任务读取规则</h2>
+              <p>用 CSS 选择器定位任务条目、标题和链接。<a class="connect-guide-link" href="#guide-title">查看示例</a></p>
+            </div>
+          </header>
+          <fieldset aria-labelledby="task-rules-title" class="connect-fields">
             <label>
               <span>任务条目</span>
               <input name="rows" data-selector required placeholder=".task-item">
@@ -63,7 +115,8 @@
             </label>
             <label>
               <span>任务链接</span>
-              <input name="link" data-selector required placeholder="a[href]">
+              <input name="link" data-selector required placeholder="a[href]" aria-describedby="link-help">
+              <small id="link-help">链接须指向同站点的任务。</small>
             </label>
             <label>
               <span>任务类型</span>
@@ -74,46 +127,72 @@
                 <option value="course_task">课程任务</option>
               </select>
             </label>
-            <label>
-              <span>课程名称 <small>选填</small></span>
-              <input name="course" data-selector placeholder=".course-name">
-            </label>
-            <label>
-              <span>任务状态 <small>选填</small></span>
-              <input name="status" data-selector placeholder=".task-status">
-            </label>
-            <label>
-              <span>截止时间 <small>选填</small></span>
-              <input name="deadline" data-selector placeholder="time[datetime]">
-            </label>
-            <label>
-              <span>任务标识属性 <small>选填</small></span>
-              <input name="taskIdAttribute" placeholder="data-task-id" aria-describedby="task-id-help">
-              <small id="task-id-help">填写条目上的属性名，留空则使用任务链接。</small>
-            </label>
-            <label>
-              <span>登录页标记 <small>选填</small></span>
-              <input name="login" data-selector placeholder="form.login">
-            </label>
-            <label>
-              <span>无任务提示 <small>选填</small></span>
-              <input name="empty" data-selector placeholder=".empty-tasks" aria-describedby="empty-help">
-              <small id="empty-help">选中官网明确提示没有任务时显示的元素。</small>
-            </label>
-          </div>
-        </fieldset>
+            <details id="optional-rules" class="connect-optional connect-wide">
+              <summary>
+                <span>可选读取规则</span>
+                <small>课程、状态、截止时间等</small>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+              <div class="connect-fields">
+                <label>
+                  <span>课程名称</span>
+                  <input name="course" data-selector placeholder=".course-name">
+                </label>
+                <label>
+                  <span>任务状态</span>
+                  <input name="status" data-selector placeholder=".task-status">
+                </label>
+                <label>
+                  <span>截止时间</span>
+                  <input name="deadline" data-selector placeholder="time[datetime]">
+                </label>
+                <label>
+                  <span>任务标识属性</span>
+                  <input name="taskIdAttribute" placeholder="data-task-id" aria-describedby="task-id-help">
+                  <small id="task-id-help">留空时使用任务链接作为标识。</small>
+                </label>
+                <label>
+                  <span>登录页标记</span>
+                  <input name="login" data-selector placeholder="form.login">
+                </label>
+                <label>
+                  <span>无任务提示</span>
+                  <input name="empty" data-selector placeholder=".empty-tasks" aria-describedby="empty-help">
+                  <small id="empty-help">定位官网明确提示没有任务的元素。</small>
+                </label>
+              </div>
+            </details>
+          </fieldset>
+        </section>
 
         <div class="connect-actions">
-          <button id="save-platform" class="primary" type="submit" disabled>添加平台</button>
           <p id="connect-message" role="status"></p>
+          <div class="connect-action-buttons">
+            <a class="connect-secondary" href="dashboard.html">取消</a>
+            <button id="save-platform" class="primary" type="submit" disabled>添加平台</button>
+          </div>
         </div>
       </form>
 
-      <aside class="connect-template panel" aria-labelledby="template-title">
-        <h2 id="template-title">适配器模板</h2>
-        <p>表单适用于任务已显示在网页上的平台。需要跨页读取或调用平台接口时，可用这份 JavaScript 模板在项目中编写适配器。</p>
-        <a class="primary template-preview" href="backend/adapters/adapter-template.js" target="_blank" rel="noopener"
-          aria-label="预览模板（在新标签页打开）">预览模板</a>
+      <aside class="connect-sidebar" aria-label="接入帮助">
+        <section class="connect-card connect-guide" aria-labelledby="guide-title">
+          <h2 id="guide-title">怎么找选择器？</h2>
+          <p>在任务网页上右键点击一个任务，选择「检查」，找到对应元素的类名或属性。</p>
+          <dl class="connect-examples">
+            <div><dt>每条任务的外层元素</dt><dd><code>.task-item</code></dd></div>
+            <div><dt>任务内的标题</dt><dd><code>.task-title</code></dd></div>
+            <div><dt>任务内的跳转链接</dt><dd><code>a[href]</code></dd></div>
+          </dl>
+        </section>
+        <section class="connect-card connect-template" aria-labelledby="template-title">
+          <h2 id="template-title">适配器模板</h2>
+          <p>需要翻页、跨站或调用接口时，可以从 JavaScript 模板开始。</p>
+          <a class="connect-secondary template-preview" href="backend/adapters/adapter-template.js" target="_blank" rel="noopener"
+            aria-label="预览模板（在新标签页打开）">
+            预览模板
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6-9 9M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
+          </a>
+        </section>
       </aside>
     </div>
   </main>

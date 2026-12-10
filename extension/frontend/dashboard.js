@@ -2,6 +2,7 @@ import {
   createPlatforms, loadManualTaskStatuses, loadRainSettings, rainRegions, storeManualTaskStatus, storeRainSettings
 } from "../backend/platforms.js";
 import { applyManualTaskStatus, compareTaskRowsByColumns, deadlineTimestamp, isOverdue, isPending } from "../backend/task.js";
+import { renderPlatformIcon } from "./platform-icon.js";
 
 const get = id => document.getElementById(id);
 const refresh = get("refresh");
@@ -27,6 +28,9 @@ const manualCompleted = get("manual-completed");
 const manualCompletedList = get("manual-completed-list");
 const toast = get("undo-toast");
 const toastUndo = get("toast-undo");
+const pageJump = get("page-jump");
+const pageScroller = document.scrollingElement;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const sortButtons = [...document.querySelectorAll(".sort-button")];
 const notice = get("notice");
 const snapshots = new Map();
@@ -98,6 +102,8 @@ let metricFilter = "all";
 let selectedCourse = "";
 let undoTaskId = null;
 let undoTimer;
+let previousScrollTop = pageScroller.scrollTop;
+let platformThumbAnimation;
 
 function make(tag, text, className) {
   const node = document.createElement(tag);
@@ -120,6 +126,35 @@ function makeIcon(name) {
 function notify(message = "") {
   notice.textContent = message;
   notice.hidden = !message;
+}
+
+function updatePageJump(trackDirection = false) {
+  const { scrollTop, scrollHeight, clientHeight } = pageScroller;
+  const bottom = Math.max(0, scrollHeight - clientHeight);
+  const position = Math.min(bottom, Math.max(0, scrollTop));
+  if (bottom <= 1) {
+    delete pageJump.dataset.direction;
+  } else if (trackDirection && position !== previousScrollTop) {
+    const direction = position < previousScrollTop ? "up" : "down";
+    if (direction !== pageJump.dataset.direction) {
+      pageJump.dataset.direction = direction;
+      const label = direction === "up" ? "回到顶部" : "跳到底部";
+      pageJump.setAttribute("aria-label", label);
+      pageJump.title = label;
+    }
+  }
+  if (trackDirection || bottom <= 1) previousScrollTop = position;
+  const { direction } = pageJump.dataset;
+  const canJump = direction === "up" ? position > 1 : direction === "down" && position < bottom - 1;
+  pageJump.toggleAttribute("data-visible", canJump);
+}
+
+function jumpToPageEdge() {
+  if (!pageJump.hasAttribute("data-visible")) return;
+  window.scrollTo({
+    top: pageJump.dataset.direction === "up" ? 0 : pageScroller.scrollHeight,
+    behavior: reducedMotion.matches ? "instant" : "smooth"
+  });
 }
 
 async function loadPlatforms(platformId) {
@@ -158,12 +193,30 @@ async function saveRainSettings(nextRegion, nextSchoolIds) {
   }
 }
 
-function positionPlatformThumb() {
+function positionPlatformThumb(animate = false) {
   const option = platformOptions.querySelector("input:checked")?.closest("label");
   if (!option) return;
-  platformThumb.style.width = option.offsetWidth + "px";
-  platformThumb.style.height = option.offsetHeight + "px";
-  platformThumb.style.transform = `translate(${option.offsetLeft}px, ${option.offsetTop}px)`;
+  const target = {
+    width: `${option.offsetWidth}px`,
+    height: `${option.offsetHeight}px`,
+    transform: `translate(${option.offsetLeft}px, ${option.offsetTop}px)`
+  };
+  const { style } = platformThumb;
+  if (style.width === target.width && style.height === target.height && style.transform === target.transform) return;
+
+  const moving = platformThumbAnimation?.playState === "running";
+  let start;
+  if (!reducedMotion.matches && (animate || moving)) {
+    // Sample the rendered frame while the previous animation is still in effect.
+    const { width, height, transform } = getComputedStyle(platformThumb);
+    start = { width, height, transform };
+  }
+  platformThumbAnimation?.cancel();
+  Object.assign(style, target);
+  platformThumbAnimation = start && platformThumb.animate([start, target], {
+    duration: 240,
+    easing: "cubic-bezier(.2, .7, .3, 1)"
+  });
 }
 
 function renderPlatformFilter() {
@@ -180,7 +233,7 @@ function renderPlatformFilter() {
   }));
   platformFilter.hidden = false;
   positionPlatformThumb();
-  const observer = new ResizeObserver(positionPlatformThumb);
+  const observer = new ResizeObserver(() => positionPlatformThumb());
   observer.observe(platformOptions);
   for (const option of platformOptions.querySelectorAll("label")) observer.observe(option);
 }
@@ -281,6 +334,7 @@ function renderSources() {
     const heading = make("div", null, "source-heading");
     const mark = make("span", null, "source-mark");
     mark.append(makeIcon(platformIcons[platform.id] || "book"));
+    if (platform.configured) renderPlatformIcon(mark, platform);
     const info = make("div", null, "source-info");
     info.append(make("h3", platform.name), make("span", statusLabels[status], "source-state " + status));
     heading.append(mark, info);
@@ -645,9 +699,18 @@ async function refreshPlatforms(candidates) {
   }));
 }
 
+pageJump.addEventListener("click", jumpToPageEdge);
+window.addEventListener("scroll", () => updatePageJump(true), { passive: true });
+window.addEventListener("resize", () => updatePageJump());
+new ResizeObserver(() => updatePageJump()).observe(document.body);
+updatePageJump();
+
 refresh.addEventListener("click", () => refreshPlatforms(platforms));
+reducedMotion.addEventListener("change", () => {
+  if (reducedMotion.matches) platformThumbAnimation?.cancel();
+});
 platformOptions.addEventListener("change", () => {
-  positionPlatformThumb();
+  positionPlatformThumb(true);
   renderTasks();
 });
 for (const button of metricButtons) {

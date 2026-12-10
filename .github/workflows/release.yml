@@ -1,0 +1,36 @@
+name: release project
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 核对版本并发布安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./extension/manifest.json').version")
+
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            printf '标签 %s 与 manifest.json 中的版本 %s 不一致\n' \
+              "$GITHUB_REF_NAME" "$version" >&2
+            exit 1
+          fi
+
+          archive="homework-together-$version.zip"
+          git archive --format=zip --output="$archive" HEAD:extension
+
+          gh release create "$GITHUB_REF_NAME" "$archive" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            --title "课业待办 $GITHUB_REF_NAME"

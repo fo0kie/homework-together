@@ -1,10 +1,15 @@
 import { normalizeTask } from "../task.js";
+import { formatZhihuishuAgentTask, readZhihuishuAgentPage } from "./zhihuishu-agent.js";
+import { formatZhihuishuFlipTask, readZhihuishuFlipPage } from "./zhihuishu-flip.js";
+import { formatZhihuishuSharedTask, readZhihuishuSharedPage } from "./zhihuishu-shared.js";
 
 const id = "zhihuishu";
 const portalOrigin = "https://onlineweb.zhihuishu.com";
 const flipOrigin = "https://wenda.zhihuishu.com";
 const smartOrigin = "https://ai-smart-course-student-pro.zhihuishu.com";
 const homeworkOrigin = "https://hiexam.zhihuishu.com";
+const agentOrigin = "https://hike-teaching-center.polymas.com";
+const sharedOrigin = "https://onlineexamh5new.zhihuishu.com";
 const entryUrl = portalOrigin + "/onlinestuh5";
 
 // These readers run in the signed-in page. Use the site's list clients so the
@@ -66,38 +71,51 @@ export async function readZhihuishuPage(view, course) {
     }) : [];
     if (!smart) return partial("智慧课程入口未完整加载。");
 
+    async function collectCourses(load, countKey, listKey) {
+      const items = [];
+      let total;
+      for (let number = 1; number === 1 || items.length < total; number++) {
+        const result = await load(number);
+        const count = Number(result?.[countKey]);
+        const list = result?.[listKey] ?? (count === 0 ? [] : null);
+        if (!Number.isSafeInteger(count) || count < items.length || !Array.isArray(list) ||
+            (number > 1 && count !== total) || (!list.length && items.length < count)) return null;
+        total = count;
+        items.push(...list);
+      }
+      return items.length === total ? items : null;
+    }
+
+    const [agentRecords, activeShared, completedShared] = await Promise.all([
+      collectCourses(async number => {
+        const result = await page.$api.getAgentCourseListApi({ term: "", status: 2, keyword: "", crateCourseType: "",
+          page: number, size: 20, allCourse: false });
+        return success(result) ? result.data : null;
+      }, "total", "list"),
+      ...[0, 1].map(status => collectCourses(async pageNo => {
+        const result = await page.$api.queryShareCourseInfo({ status, pageNo, pageSize: 20 });
+        return success(result) ? result.result : null;
+      }, "totalCount", "courseOpenDtos"))
+    ]);
+    if (!agentRecords) return partial("AI 智课课程列表未完整加载。");
+    if (!activeShared || !completedShared) return partial("共享课课程列表未完整加载。");
+
+    const agent = [];
+    for (const { courseId, courseName, courseType, isFrozen } of agentRecords) {
+      if (courseType !== "hikeAiCourse" || isFrozen === true || Number(isFrozen) === 1) continue;
+      const result = await page.$api.querySchoolCustomizationConfig({ schoolId: page.authMsg?.schoolId,
+        courseId, courseType, clientType: "STUDENT", configType: "REDIRECT" });
+      const url = result?.data?.value?.url;
+      if (!success(result) || typeof url !== "string") return partial(`未找到 AI 智课「${courseName}」的课程入口。`);
+      agent.push({ courseId, name: courseName, url });
+    }
+
     return {
       status: "ok",
       flip: flip.map(({ courseId, courseName }) => ({ courseId, name: courseName })),
-      smart
-    };
-  }
-
-  if (view === "flip") {
-    const page = await waitFor(() => pageComponent(".work-exam", vm =>
-      typeof vm.$api?.getHomeworkList === "function"));
-    if (!page) return partial("未识别翻转课的作业列表。");
-    const tasks = [];
-    let total = 1;
-    const pageSize = 20;
-    for (let pageIndex = 1; (pageIndex - 1) * pageSize < total; pageIndex++) {
-      const result = await page.$api.getHomeworkList({ courseId: course.courseId, pageIndex, pageSize, key: "", completeTab: 0 });
-      const data = result?.rt;
-      const count = Number(data?.rowCount);
-      if (!success(result) || !Number.isSafeInteger(count) || count < 0 ||
-          (pageIndex > 1 && count !== total) || !Array.isArray(data.list) || (count > 0 && !data.list.length)) {
-        return partial("翻转课作业分页未完整加载。");
-      }
-      total = count;
-      tasks.push(...data.list);
-    }
-    if (tasks.length !== total || new Set(tasks.map(task => String(task.homeworkId))).size !== total) {
-      return partial("翻转课作业有缺失或重复。");
-    }
-    return {
-      status: "ok",
-      tasks: tasks.map(({ homeworkId, title, endTime, homeworkEndDate, status, isEndSubmit, paperId }) =>
-        ({ homeworkId, title, endTime, homeworkEndDate, status, isEndSubmit, paperId }))
+      smart, agent,
+      shared: [...activeShared, ...completedShared].filter(record => Number(record.courseType) !== 5)
+        .map(({ courseId, recruitId, courseName }) => ({ courseId, recruitId, name: courseName }))
     };
   }
 
@@ -165,25 +183,25 @@ function readCourses(result) {
     const course = { view: "smart", courseId, classId, name: record.name, mapUid: numericId(url.searchParams.get("mapUid")) };
     courses.set(`smart-${courseId}-${classId}`, { ...course, url: smartListUrl(course, 1) });
   }
+  for (const record of result.agent) {
+    const url = URL.canParse(record.url) && new URL(record.url);
+    const path = url && url.pathname.match(/^\/(?:custom-stu-hike\/|stu-hike\/)?agent-course-full\/([\w-]+)\/stu\/(?:course-home|task)\/?$/);
+    if (!path || url.origin !== agentOrigin || path[1] !== String(record.courseId) || !record.name?.trim()) return null;
+    url.pathname = url.pathname.replace(/\/(?:course-home|task)\/?$/, "/task");
+    courses.set(`agent-${record.courseId}`, { view: "agent", courseId: path[1], name: record.name.trim(), url: url.href });
+  }
+  for (const record of result.shared) {
+    const recruitId = numericId(record.recruitId);
+    const courseId = numericId(record.courseId);
+    if (!recruitId || !courseId || !record.name?.trim()) return null;
+    const url = `${sharedOrigin}/stuExamWeb.html#/webExamList?eid=${recruitId}`;
+    courses.set(`shared-${recruitId}`, { view: "shared", recruitId, courseId, name: record.name.trim(), url });
+  }
   return courses;
 }
 
-const flipStatuses = { 1: "todo", 2: "needs_action", 3: "submitted", 4: "done", 5: "done" };
 const smartStatuses = { 0: "todo", 1: "todo", 5: "done", 6: "done", 7: "todo", 8: "needs_action",
   9: "needs_action", 10: "needs_action", 12: "todo", 13: "needs_action", 15: "needs_action" };
-
-function flipTask(course, task) {
-  const sourceId = numericId(task.homeworkId);
-  const code = Number(task.status);
-  let url = course.url;
-  if (sourceId && flipStatuses[code] && /^\d+$/.test(String(task.paperId))) {
-    const route = Number(task.paperId) === 0 ? `${code}/1` : code === 5 ? "6/8" :
-      code === 1 && Number(task.isEndSubmit) !== 1 ? "6/6" : "6/7";
-    url = `${homeworkOrigin}/atHomeworkExam/stu/homeworkQ/homeworkDetail/${sourceId}/homeworkDetail/${route}/${course.courseId}`;
-  }
-  return { sourceId, title: task.title?.trim(), kind: "homework", status: flipStatuses[code] ?? "unknown",
-    deadline: task.endTime || task.homeworkEndDate, url };
-}
 
 function smartTask(course, task) {
   const sourceId = numericId(task.id);
@@ -202,11 +220,18 @@ function smartTask(course, task) {
     rawStatus: code === 7 ? "已截止" : "", deadline, url };
 }
 
+const courseReaders = {
+  flip: { read: readZhihuishuFlipPage, format: formatZhihuishuFlipTask },
+  smart: { read: readZhihuishuPage, format: smartTask },
+  agent: { read: readZhihuishuAgentPage, format: formatZhihuishuAgentTask },
+  shared: { read: readZhihuishuSharedPage, format: formatZhihuishuSharedTask }
+};
+
 export const zhihuishuAdapter = {
   id,
   name: "智慧树",
   entryUrl,
-  origins: [portalOrigin, flipOrigin, smartOrigin].map(origin => origin + "/*"),
+  origins: [portalOrigin, flipOrigin, smartOrigin, agentOrigin, sharedOrigin].map(origin => origin + "/*"),
   async readAll({ readPage }) {
     const options = { world: "MAIN" };
     const list = await readPage(entryUrl, readZhihuishuPage, ["courses"], options);
@@ -219,16 +244,16 @@ export const zhihuishuAdapter = {
     const entries = [...courses];
     for (let offset = 0; offset < entries.length; offset += 3) {
       const results = await Promise.all(entries.slice(offset, offset + 3).map(async ([courseId, course]) => {
-        const result = await readPage(course.url, readZhihuishuPage, [course.view, course], options);
+        const { read, format } = courseReaders[course.view];
+        const result = await readPage(course.url, read, [course.view, course], options);
         if (result.status !== "ok") return { ...result, message: `${course.name}：${result.message || "未读取到任务。"}` };
 
         if (course.view === "smart") course.mapUid = numericId(result.mapUid) || course.mapUid;
-        const convert = course.view === "flip" ? flipTask : smartTask;
-        const tasks = result.tasks.map(task => ({ ...convert(course, task), courseId, course: course.name }));
+        const tasks = result.tasks.map(task => format(course, task)).filter(Boolean);
         if (tasks.some(task => !task.sourceId || !task.title)) {
           return { status: "partial", message: `${course.name}有任务缺少标题或标识。` };
         }
-        return { status: "ok", tasks };
+        return { status: "ok", tasks: tasks.map(task => ({ ...task, courseId, course: course.name })) };
       }));
       const failure = results.find(result => result.status !== "ok");
       if (failure) return failure;
@@ -239,6 +264,6 @@ export const zhihuishuAdapter = {
   normalize(row) {
     const deadline = typeof row.deadline === "string" ? row.deadline.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") : row.deadline;
     return normalizeTask(id, { ...row, deadline, entryUrl }, host =>
-      [flipOrigin, smartOrigin, homeworkOrigin].includes("https://" + host));
+      [flipOrigin, smartOrigin, homeworkOrigin, agentOrigin, sharedOrigin].includes("https://" + host));
   }
 };
