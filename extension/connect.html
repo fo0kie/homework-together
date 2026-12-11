@@ -26,22 +26,90 @@
 
   <main class="connect-shell connect-page">
     <header class="connect-heading">
-      <h1 id="connect-title">接入新平台</h1>
-      <p id="connect-intro">添加一个登录后可查看任务的网页，把待办汇总到看板。</p>
+      <div class="connect-heading-identity">
+        <span id="connect-hero-icon" class="source-mark" aria-hidden="true" hidden></span>
+        <div class="connect-heading-copy">
+          <div class="connect-title-row">
+            <h1 id="connect-title">接入新平台</h1>
+            <span id="connect-kind" hidden></span>
+          </div>
+          <p id="connect-intro">添加一个登录后可查看任务的网页，把待办汇总到看板。</p>
+        </div>
+      </div>
+      <a id="connect-site" class="connect-secondary" target="_blank" rel="noopener" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6-9 9M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
+        打开官网
+      </a>
     </header>
 
     <div class="connect-layout">
       <form id="platform-form" class="connect-form">
+        <section id="platform-appearance" class="connect-card" aria-labelledby="appearance-title" hidden>
+          <header class="connect-section-heading">
+            <span class="connect-section-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.9-.7-1.5-1.5-1.5H17a2 2 0 0 1-2-2V6.5C15 4.6 13.7 3 12 3z"/><circle cx="7.5" cy="11.5" r=".8" fill="currentColor"/><circle cx="10.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="15" cy="15.5" r=".8" fill="currentColor"/></svg>
+            </span>
+            <div>
+              <h2 id="appearance-title">看板显示与图标</h2>
+              <p>自定义平台在看板上的显示样式</p>
+            </div>
+          </header>
+          <div class="connect-appearance">
+            <div id="appearance-fields" class="connect-fields"></div>
+            <aside class="connect-preview" aria-labelledby="preview-title">
+              <p id="preview-title">看板效果预览</p>
+              <div class="connect-preview-viewport">
+                <article class="source connect-preview-card">
+                  <div id="preview-card-heading" class="source-heading">
+                    <div class="source-info">
+                      <h3 id="preview-name"></h3>
+                      <span id="preview-state" class="source-state"></span>
+                      <p id="preview-detail" hidden></p>
+                    </div>
+                  </div>
+                  <p id="preview-warning" class="source-alert" hidden></p>
+                  <p id="preview-course-tasks-warning" class="source-alert" hidden></p>
+                  <div class="source-controls" inert>
+                    <button type="button" class="source-open">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-9 9M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
+                      <span id="preview-site-label"></span>
+                    </button>
+                    <button type="button" class="source-refresh">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10a8 8 0 1 0-.7 7"/></svg>
+                      刷新状态
+                    </button>
+                    <button type="button" class="source-disconnect">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m4-12 4 4-4 4m-5-4h9"/></svg>
+                      断开连接
+                    </button>
+                  </div>
+                </article>
+              </div>
+              <div class="connect-preview-filter">
+                <span>筛选滑条</span>
+                <div class="platform-filter" inert>
+                  <div class="platform-options">
+                    <div class="platform-option"><span id="preview-filter-name"></span></div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
         <section class="connect-card" aria-labelledby="platform-info-title">
           <header class="connect-section-heading">
             <span class="connect-section-icon">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h5m-5 3h8"/></svg>
+              <svg id="platform-info-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h5m-5 3h8"/></svg>
+              <svg id="platform-connection-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             </span>
-            <h2 id="platform-info-title">平台信息</h2>
+            <div>
+              <h2 id="platform-info-title">平台信息</h2>
+              <p id="platform-info-description" hidden></p>
+            </div>
           </header>
           <fieldset aria-labelledby="platform-info-title" class="connect-fields">
             <label>
-              <span>平台名称</span>
+              <span id="platform-name-label">平台名称</span>
               <input id="name" name="name" required maxlength="60" placeholder="例如 校园课程平台">
             </label>
             <label>
@@ -49,11 +117,11 @@
               <input id="id" name="id" required maxlength="40" pattern="[a-z][a-z0-9_]*" placeholder="campus_lms" aria-describedby="id-help">
               <small id="id-help">小写字母开头，可含数字和下划线</small>
             </label>
-            <label>
+            <label class="connect-address">
               <span>任务列表地址</span>
               <input id="entry-url" name="entryUrl" type="url" required placeholder="https://courses.example/tasks">
             </label>
-            <label>
+            <label class="connect-address">
               <span>官网登录地址 <small>选填</small></span>
               <input id="login-url" name="loginUrl" type="url" placeholder="留空时使用任务列表地址">
             </label>
@@ -64,7 +132,11 @@
             </label>
             <div class="connect-icon-picker connect-wide" role="group" aria-labelledby="icon-label">
               <span id="platform-icon-preview" class="source-mark" aria-hidden="true">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-3-9-2v14c3-1 6 0 9 2 3-2 6-3 9-2V4c-3-1-6 0-9 2zm0 0v14"/></svg>
+                <svg class="icon" viewBox="0 0 24 24">
+                  <path d="M12 6c-3-2-6-3-9-2v14c3-1 6 0 9 2 3-2 6-3 9-2V4c-3-1-6 0-9 2zm0 0v14"/>
+                  <path d="M3 10c4-4 8-5 12-3 2 1 4 0 6-2v5c-2 2-4 3-6 2-4-2-8-1-12 3m0 4c4-3 8-4 12-2 2 1 4 0 6-2" data-platform="chaoxing" hidden/>
+                  <path d="M4 6v11m5-9v12m6-12v12m5-14v11" stroke-width="2.8" data-platform="yuketang" hidden/>
+                </svg>
               </span>
               <div class="connect-icon-fields">
                 <div class="connect-icon-heading">
@@ -94,7 +166,7 @@
           </fieldset>
         </section>
 
-        <section class="connect-card" aria-labelledby="task-rules-title">
+        <section id="task-rules" class="connect-card" aria-labelledby="task-rules-title">
           <header class="connect-section-heading">
             <span class="connect-section-icon">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg>
@@ -166,6 +238,10 @@
         </section>
 
         <div class="connect-actions">
+          <button id="reset-platform" class="connect-secondary" type="button" hidden disabled title="恢复内置平台的默认名称及图标">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>
+            重置信息
+          </button>
           <p id="connect-message" role="status"></p>
           <div class="connect-action-buttons">
             <a class="connect-secondary" href="dashboard.html">取消</a>
@@ -174,7 +250,7 @@
         </div>
       </form>
 
-      <aside class="connect-sidebar" aria-label="接入帮助">
+      <aside id="connect-help" class="connect-sidebar" aria-label="接入帮助">
         <section class="connect-card connect-guide" aria-labelledby="guide-title">
           <h2 id="guide-title">怎么找选择器？</h2>
           <p>在任务网页上右键点击一个任务，选择「检查」，找到对应元素的类名或属性。</p>

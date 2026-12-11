@@ -248,6 +248,8 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.deepEqual(await visibleTasks(), ["unknown"]);
   await click("#clear-metric-filter");
   assert.equal((await visibleTasks()).length, 6);
+  await click('#platform-options label:has(input[value="zhihuishu"])');
+  assert.equal(await read("#empty"), "未连接，可在右侧进行连接");
   await click('#platform-options label:has(input[value=""])');
 
   await click("#course-trigger");
@@ -402,11 +404,11 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
 
   await click('.source[data-platform="chaoxing"] .source-task-access');
   assert.equal(await evaluate(() => window.requestedOrigin), "https://mobilelearn.chaoxing.com/*");
-  await click('.source[data-platform="icourse163"] .source-controls button:last-child');
+  await click('.source[data-platform="icourse163"] .source-refresh');
   await waitFor(() => document.querySelector('.source[data-platform="icourse163"] .source-state.ok'));
   assert.equal((await visibleTasks()).includes("urgent"), false);
   await evaluate(() => { window.refreshError = "模拟读取失败"; });
-  await click('.source[data-platform="icourse163"] .source-controls button:last-child');
+  await click('.source[data-platform="icourse163"] .source-refresh');
   await waitFor(() => document.querySelector('.source[data-platform="icourse163"].source-warning .source-state.error'));
   assert.equal(await read('.source[data-platform="icourse163"] .source-alert'), "模拟读取失败");
   await click(".school-settings summary");
@@ -593,7 +595,7 @@ test("the connection form registers a platform and its page adapter supplies das
   const missingIcon = "https://images.fixture.test/missing.svg";
   const localImage = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128"><rect width="256" height="128" fill="blue"/></svg>';
   const preview = "#platform-icon-preview";
-  const card = '.source[data-platform="campus_lms"]';
+  const card = '.connections .source[data-platform="campus_lms"]';
   const cardMark = card + " .source-mark";
   const imageBody = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="green"/></svg>').toString("base64");
   const availableImages = new Set([loginIcon, taskIcon, customIcon]);
@@ -621,12 +623,13 @@ test("the connection form registers a platform and its page adapter supplies das
         sessionStorage.setItem("site-granted", "yes");
         return true;
       };
-      chrome.tabs.create = async ({ url }) => { window.openedSite = url; return { id: 1 }; };
+      window.openedSites = [];
+      chrome.tabs.create = async ({ url }) => { window.openedSite = url; window.openedSites.push(url); return { id: 1 }; };
       chrome.tabs.get = async () => ({ url: window.openedSite, status: "complete" });
       chrome.tabs.remove = async () => {};
       chrome.scripting.executeScript = ({ func, args }) => new Promise(resolve => {
-        window.reader = { source: func.toString(), args };
-        window.finishRead = result => resolve([{ result }]);
+          window.reader = { source: func.toString(), args };
+          window.finishRead = result => resolve([{ result }]);
       });
     }` });
   await navigate();
@@ -743,7 +746,7 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.equal(await evaluate(selector => document.querySelector(selector + " .source-state").textContent, card), "未连接");
 
   const connect = card + " .source-controls button:first-child";
-  const refresh = card + " .source-controls button:last-child";
+  const refresh = card + " .source-refresh";
   await click(connect);
   await waitFor(() => window.requestedOrigins);
   assert.deepEqual(await evaluate(() => window.requestedOrigins), [taskOrigin + "/*"]);
@@ -783,21 +786,82 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.equal(task.course, "数据结构");
   assert.equal(task.dueAt, Date.parse("2099-12-31T22:00:00+08:00"));
 
-  await click(card + " .source-config-link");
-  await waitFor(() => document.getElementById("save-platform")?.textContent === "保存接入");
+  const cardLayout = selector => evaluate(selector => {
+    const card = document.querySelector(selector);
+    const scale = Number(getComputedStyle(card).getPropertyValue("--preview-scale") || 1);
+    const boxes = ["", ".source-mark", "h3", ".source-state", ".source-info p", ".source-controls button"]
+      .flatMap(part => part ? [...card.querySelectorAll(part)] : [card])
+      .map(element => {
+        const { width, height } = element.getBoundingClientRect();
+        return [width / scale, height / scale];
+      });
+    return { scale, boxes, detail: card.querySelector(".source-info p").textContent };
+  }, selector);
+  await resize(320);
+  const mobileCard = await cardLayout(card);
+  await resize(1424);
+  const desktopCard = await cardLayout(card);
+  await click(card + " .source-name-link");
+  await waitFor(() => document.getElementById("save-platform")?.disabled === false);
+  assert.equal(await evaluate(() => document.getElementById("save-platform").textContent), "保存修改");
+  assert.equal(await evaluate(() => document.getElementById("connect-site").href), loginUrl);
+  assert.equal(await evaluate(() => document.getElementById("reset-platform").hidden), true);
+  await resize(1424);
+  assert.equal(await evaluate(() => {
+    const editor = document.querySelector("#appearance-fields").getBoundingClientRect();
+    const preview = document.querySelector(".connect-preview").getBoundingClientRect();
+    const panel = document.querySelector("#platform-appearance").getBoundingClientRect();
+    return editor.right < preview.left && editor.top === preview.top && panel.width === 960 &&
+      Math.abs(panel.left - (innerWidth - panel.right)) <= 1;
+  }), true);
+  await resize(320);
+  await waitFor(() => {
+    const scale = Number(document.querySelector(".connect-preview-card").style.getPropertyValue("--preview-scale"));
+    return scale > 0 && scale < 1;
+  });
+  assert.equal(await evaluate(() => {
+    const editor = document.querySelector("#appearance-fields").getBoundingClientRect();
+    const preview = document.querySelector(".connect-preview");
+    const bounds = preview.getBoundingClientRect();
+    const controls = [...preview.querySelectorAll(".source-controls > button")];
+    return editor.bottom < bounds.top && editor.left === bounds.left &&
+      controls.length === 3 && controls.every(control =>
+        control.scrollWidth === control.clientWidth && control.querySelector("svg path")?.getBoundingClientRect().width > 0) &&
+      document.documentElement.scrollWidth === document.documentElement.clientWidth;
+  }), true);
+  const mobilePreview = await cardLayout(".connect-preview-card");
+  await resize(1424);
+  await waitFor(() => document.querySelector(".connect-preview-card").style.getPropertyValue("--preview-scale") === "1");
+  const desktopPreview = await cardLayout(".connect-preview-card");
+  assert.equal(desktopPreview.scale, 1);
+  assert.ok(mobilePreview.scale > 0 && mobilePreview.scale < 1);
+  for (const [actual, preview] of [[desktopCard, desktopPreview], [mobileCard, mobilePreview]]) {
+    assert.equal(preview.detail, actual.detail);
+    assert.equal(preview.boxes.length, actual.boxes.length);
+    for (const [index, [width, height]] of preview.boxes.entries()) {
+      assert.ok(Math.abs(width - actual.boxes[index][0]) < 1, `Preview width for element ${index}: ${width} vs ${actual.boxes[index][0]}`);
+      assert.ok(Math.abs(height - actual.boxes[index][1]) < 1, `Preview height for element ${index}: ${height} vs ${actual.boxes[index][1]}`);
+    }
+  }
+  await resize(320);
   assert.equal(await evaluate(() => document.querySelector('[name="id"]').readOnly), true);
   assert.equal(await evaluate(() => document.querySelector('[name="rows"]').value), ".task");
   assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), true);
   assert.equal(await evaluate(() => document.getElementById("icon-url").value), customIcon);
   await waitForIcon(preview, localIcon);
+  await waitForIcon("#connect-hero-icon", localIcon);
   await click("#remove-icon-file");
   await waitForIcon(preview, customIcon);
-  await fill({ name: "已更新课程平台", iconUrl: "" });
+  await click("#remove-icon-file");
+  await waitForIcon(preview, loginIcon);
+  await fill({ name: "已更新课程平台" });
+  assert.deepEqual(await evaluate(() => ["connect-title", "preview-name", "preview-filter-name"]
+    .map(id => document.getElementById(id).textContent)), Array(3).fill("已更新课程平台"));
   await click("#save-platform");
   await waitFor(selector => document.querySelector(selector + " h3")?.textContent === "已更新课程平台", card);
   await waitForIcon(cardMark, loginIcon);
   assert.equal(await evaluate(() => document.querySelectorAll('.source[data-platform="campus_lms"]').length), 1);
-  assert.equal(await evaluate(() => document.querySelector("#task-list .task-title")?.textContent), "图的遍历");
+  await waitFor(() => document.querySelector("#task-list .task-title")?.textContent === "图的遍历");
 
   availableImages.delete(loginIcon);
   await evaluate(async () => {
@@ -812,6 +876,80 @@ test("the connection form registers a platform and its page adapter supplies das
     const element = document.querySelector(mark);
     return element && !element.querySelector("img") && getComputedStyle(element.querySelector(".icon")).display !== "none";
   }, cardMark);
+
+  const builtIn = '.connections .source[data-platform="chaoxing"]';
+  await click(builtIn + " .source-avatar-link");
+  await waitFor(() => document.getElementById("save-platform")?.disabled === false);
+  assert.equal(await evaluate(() => document.querySelector("#connect-title").textContent), "学习通");
+  assert.equal(await evaluate(() => document.querySelector("#task-rules").hidden), true);
+  assert.equal(await evaluate(() => document.getElementById("entry-url").readOnly), true);
+  assert.equal(await evaluate(() => document.getElementById("reset-platform").disabled), true);
+  await fill({ name: "我的学习通" });
+  assert.equal(await evaluate(() => document.getElementById("reset-platform").disabled), false);
+  await chooseIconFile(localImage, "image/svg+xml");
+  await waitForIcon(preview, localIcon);
+  await click("#save-platform");
+  await waitForIcon(builtIn + " .source-mark", localIcon);
+  assert.equal(await evaluate(selector => document.querySelector(selector + " h3")?.textContent, builtIn), "我的学习通");
+  await waitFor(() => document.querySelector('.platform-option:has(input[value="chaoxing"])')?.textContent === "我的学习通");
+
+  await evaluate(async () => {
+    await chrome.storage.local.set({
+      "tasks:campus_lms:old.fixture.test": { tasks: [{ id: "legacy-task" }] },
+      "task-status:legacy-task": "done",
+      "task-status:campus_lms:removed-task": "todo",
+      "task-status:chaoxing:unrelated": "done"
+    });
+    const { createPlatforms } = await import("./backend/platforms.js");
+    const platform = (await createPlatforms()).find(item => item.id === "campus_lms");
+    window.campusPlatform = platform;
+    window.pendingPlatformRefresh = platform.refresh();
+  });
+  await waitFor(() => window.reader);
+  await click(card + " .source-disconnect");
+  await waitFor(selector => document.querySelector(selector + " .source-disconnect").disabled, card);
+  await evaluate(result => {
+    window.latePlatformRefresh = window.campusPlatform.refresh();
+    window.finishRead(result);
+  }, reading.result.value);
+  await waitFor(selector => document.querySelector(selector + " .source-state").textContent === "未连接", card);
+  assert.deepEqual(await evaluate(async () => [
+    Boolean(await window.pendingPlatformRefresh), Boolean(await window.latePlatformRefresh)
+  ]), [true, false]);
+  assert.deepEqual(await evaluate(() => window.openedSites), [taskOrigin + "/tasks"]);
+  assert.equal(await evaluate(() => document.querySelectorAll("#task-list tr").length), 0);
+  const after = await evaluate(() => chrome.storage.local.get(null));
+  assert.equal(after["platform-disconnected:campus_lms"], true);
+  assert.equal(after["task-status:legacy-task"], undefined);
+  assert.equal(after["task-status:campus_lms:removed-task"], undefined);
+  assert.equal(after["task-status:chaoxing:unrelated"], "done");
+  assert.equal(Object.keys(after).some(key => key.startsWith("tasks:campus_lms:")), false);
+  assert.equal(after["configured-platforms"][0].name, "已更新课程平台");
+  assert.equal(after["built-in-platform-profiles"].chaoxing.name, "我的学习通");
+
+  await page("Page.reload");
+  await waitFor(selector => document.querySelector(selector + " .source-state")?.textContent === "未连接", card);
+  assert.equal(await evaluate(selector => document.querySelector(selector + " .source-refresh").disabled, card), true);
+  await evaluate(() => { window.acceptPermission = true; });
+  await click(connect);
+  await waitFor(url => window.openedSite === url, loginUrl);
+  assert.equal(await evaluate(selector => document.querySelector(selector + " .source-state").textContent, card), "等待同步");
+
+  await click(builtIn + " .source-name-link");
+  await waitFor(() => document.getElementById("reset-platform")?.disabled === false);
+  await click("#reset-platform");
+  assert.equal(await evaluate(() => document.querySelector("#connect-title").textContent), "学习通");
+  assert.equal(await evaluate(() => document.querySelector("#platform-icon-preview img")), null);
+  assert.equal(await evaluate(async () => {
+    const profiles = (await chrome.storage.local.get("built-in-platform-profiles"))["built-in-platform-profiles"];
+    return profiles.chaoxing.name;
+  }), "我的学习通");
+  await click("#save-platform");
+  await waitFor(selector => document.querySelector(selector + " h3")?.textContent === "学习通", builtIn);
+  assert.equal(await evaluate(async () => {
+    const profiles = (await chrome.storage.local.get("built-in-platform-profiles"))["built-in-platform-profiles"];
+    return profiles.chaoxing;
+  }), undefined);
 });
 
 test("submitted Chaoxing course tasks are hidden and unresolved ones keep both manual choices", { skip, timeout: 20000 }, async t => {

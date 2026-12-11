@@ -20,8 +20,9 @@
 
 1. 在平台卡片上点击「连接」，允许访问对应站点，并在浏览器打开的官网页面完成登录。
 2. 回到看板，点击「刷新状态」同步单个平台，或点击「刷新全部」。登录失效或读取不完整时，看板会保留最近一次完整同步的结果并显示原因。登录过期后，回到官网重新登录即可再次刷新。
-3. 按平台或课程筛选待办，点击表头可按多列排序。每列依次切换升序、降序和取消排序。截止时间统一显示为北京时间，点击任务标题可返回原平台。
-4. 对显示「待确认」的任务，可在看板中手动标记状态。手动标记只影响本地看板。
+3. 点击平台卡片的头像或名称可编辑显示名称和图标。点击「断开连接」会清除该平台在扩展中同步的任务和手动标记，之后可以重新连接。
+4. 按平台或课程筛选待办，点击表头可按多列排序。每列依次切换升序、降序和取消排序。截止时间统一显示为北京时间，点击任务标题可返回原平台。
+5. 对显示「待确认」的任务，可在看板中手动标记状态。手动标记只影响本地看板。
 
 | 平台 | 支持范围与注意事项 |
 | --- | --- |
@@ -37,9 +38,9 @@
 
 ## 新增平台
 
-打开看板上的「接入新平台」，填写任务列表所在的 HTTPS 地址，以及任务条目、标题和链接的 CSS 选择器。保存后回到平台卡片，点击「连接」授权并登录官网，再点击「刷新状态」。配置可在「编辑接入」中修改。
+打开看板上的「接入新平台」，填写任务列表所在的 HTTPS 地址，以及任务条目、标题和链接的 CSS 选择器。保存后回到平台卡片，点击「连接」授权并登录官网，再点击「刷新状态」。点击卡片的头像或名称可修改接入配置。
 
-当然最简单的办法是直接摇AI轮椅帮你完成。
+当然，通常情况下因为每个平台的稀奇古怪的设计，这个通用模板大概率是不能世界用的，所以我还是建议直接摇AI轮椅帮你完成。
 
 需要分页、跨站或专用接口时，可通过接入页的「预览模板」查看 [适配器模板](extension/backend/adapters/adapter-template.js)。在 `extension/backend/adapters/` 中实现适配器，在 [registry.js](extension/backend/adapters/registry.js) 注册，并在 [manifest.json](extension/manifest.json) 声明对应的可选站点权限。
 
@@ -53,4 +54,4 @@
 node --test tests/*.test.mjs
 ```
 
-平台接入参考。[学习通网页版任务列表](https://github.com/Cooanyh/chaoxing-list) · [中国大学 MOOC 数据格式](https://github.com/zhihang64/studydash) · [长江雨课堂接口记录](https://github.com/linpigeon/UniversityTodos/blob/master/docs/ykt-api.md)
+平台接入参考：[学习通网页版任务列表](https://github.com/Cooanyh/chaoxing-list) · [中国大学 MOOC 数据格式](https://github.com/zhihang64/studydash) · [长江雨课堂接口记录](https://github.com/linpigeon/UniversityTodos/blob/master/docs/ykt-api.md)

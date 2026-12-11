@@ -1,7 +1,9 @@
 import {
-  createPlatforms, loadManualTaskStatuses, loadRainSettings, rainRegions, storeManualTaskStatus, storeRainSettings
+  createPlatforms, loadManualTaskStatuses, loadRainSettings, onPlatformDisconnected, rainRegions,
+  storeManualTaskStatus, storeRainSettings
 } from "../backend/platforms.js";
 import { applyManualTaskStatus, compareTaskRowsByColumns, deadlineTimestamp, isOverdue, isPending } from "../backend/task.js";
+import { formatDate, platformCardView } from "./platform-card.js";
 import { renderPlatformIcon } from "./platform-icon.js";
 
 const get = id => document.getElementById(id);
@@ -37,21 +39,11 @@ const snapshots = new Map();
 const connected = new Map();
 const courseTasksEnabled = new Map();
 const refreshing = new Set();
+const disconnecting = new Set();
 const savingTaskStatuses = new Set();
-const dateOptions = {
-  timeZone: "Asia/Shanghai", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-};
-const dateTime = new Intl.DateTimeFormat("zh-CN", dateOptions);
-const fullDateTime = new Intl.DateTimeFormat("zh-CN", { ...dateOptions, year: "numeric" });
-const year = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric" });
 const beijingDay = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short" });
 const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
-
-function formatDate(time) {
-  const formatter = year.format(time) === year.format(Date.now()) ? dateTime : fullDateTime;
-  return formatter.format(time);
-}
 
 function relativeDeadline(deadline, overdue, now) {
   if (deadline == null) return;
@@ -70,22 +62,8 @@ function relativeDeadline(deadline, overdue, now) {
   const text = beijingDay.format(deadline) === beijingDay.format(now + dayMs) ? "明天截止" : `${days} 天后`;
   return { text, tone: days <= 3 ? "soon" : "later" };
 }
-const statusLabels = {
-  ok: "已同步",
-  waiting: "等待同步",
-  not_connected: "未连接",
-  login_required: "需要登录",
-  partial: "数据不完整",
-  error: "同步失败",
-  refreshing: "同步中"
-};
 const kindLabels = { homework: "作业", quiz: "测验", exam: "考试", peer_review: "互评", course_task: "课程任务" };
 const platformIcons = { chaoxing: "waves", icourse163: "book", yuketang: "bars" };
-const sourceWarnings = {
-  login_required: "请在官网登录后刷新状态。",
-  partial: "平台只返回了部分数据，请刷新状态。",
-  error: "同步未完成，请刷新状态。"
-};
 const metricFilterLabels = {
   todo: "仅显示待完成任务",
   overdue: "仅显示已逾期任务",
@@ -100,7 +78,7 @@ let taskSort;
 let manualTaskStatuses = new Map();
 let metricFilter = "all";
 let selectedCourse = "";
-let undoTaskId = null;
+let undoTask = null;
 let undoTimer;
 let previousScrollTop = pageScroller.scrollTop;
 let platformThumbAnimation;
@@ -169,7 +147,7 @@ async function loadPlatforms(platformId) {
 }
 
 function platformBusy(platform) {
-  return refreshing.has(platform.id) || (platform.id === "yuketang" && savingRainSettings);
+  return refreshing.has(platform.id) || disconnecting.has(platform.id) || (platform.id === "yuketang" && savingRainSettings);
 }
 
 function canRefresh(platform) {
@@ -302,12 +280,42 @@ async function openPlatform(platform) {
     if (!connected.get(platform.id)) {
       const granted = await platform.requestAccess();
       if (!granted) return;
-      connected.set(platform.id, true);
+      await loadPlatforms(platform.id);
       render();
     }
     await platform.openSite();
   } catch {
     notify(platform.name + "连接失败。请从 Chrome 扩展管理中检查站点权限。");
+  }
+}
+
+function clearPlatformSession(id) {
+  const taskIds = new Set((snapshots.get(id)?.tasks ?? []).map(task => task.id));
+  for (const taskId of manualTaskStatuses.keys()) {
+    if (taskId.startsWith(id + ":") || taskIds.has(taskId)) manualTaskStatuses.delete(taskId);
+  }
+  if (undoTask?.platform === id) hideUndo();
+  snapshots.delete(id);
+  connected.set(id, false);
+  courseTasksEnabled.set(id, false);
+}
+
+async function disconnectPlatform(platform, button) {
+  const restoreFocus = button === document.activeElement;
+  disconnecting.add(platform.id);
+  render();
+  try {
+    await platform.disconnect();
+    clearPlatformSession(platform.id);
+    notify(`已断开${platform.name}，并清除它在扩展中的任务数据。`);
+  } catch {
+    notify(`无法断开${platform.name}，请稍后重试。`);
+  } finally {
+    disconnecting.delete(platform.id);
+    render();
+    if (restoreFocus) {
+      sourceList.querySelector(`[data-platform="${CSS.escape(platform.id)}"] .source-open`)?.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -324,31 +332,32 @@ async function enableCourseTasks(platform) {
 function renderSources() {
   const schoolSettingsOpen = sourceList.querySelector(".school-settings")?.open ?? false;
   sourceList.replaceChildren(...platforms.map(platform => {
-    const snapshot = snapshots.get(platform.id);
     const isRefreshing = refreshing.has(platform.id);
-    const status = isRefreshing ? "refreshing" :
-      !connected.get(platform.id) ? "not_connected" : snapshot?.status || "waiting";
+    const view = platformCardView({
+      connected: connected.get(platform.id), snapshot: snapshots.get(platform.id), refreshing: isRefreshing
+    });
     const card = make("article", null, "source");
     card.dataset.platform = platform.id;
-    card.classList.toggle("source-warning", Boolean(sourceWarnings[status] || snapshot?.courseTasksMessage && !isRefreshing));
+    card.classList.toggle("source-warning", Boolean(view.warning || view.courseTasksWarning));
     const heading = make("div", null, "source-heading");
-    const mark = make("span", null, "source-mark");
+    const detailsUrl = "connect.html?edit=" + encodeURIComponent(platform.id);
+    const mark = make("a", null, "source-mark source-avatar-link");
+    mark.href = detailsUrl;
+    mark.setAttribute("aria-label", `编辑${platform.name}的平台详情`);
     mark.append(makeIcon(platformIcons[platform.id] || "book"));
-    if (platform.configured) renderPlatformIcon(mark, platform);
+    renderPlatformIcon(mark, platform.configured ? platform : { iconUrl: platform.iconUrl, iconDataUrl: platform.iconDataUrl });
     const info = make("div", null, "source-info");
-    info.append(make("h3", platform.name), make("span", statusLabels[status], "source-state " + status));
+    const title = make("h3");
+    const nameLink = make("a", platform.name, "source-name-link");
+    nameLink.href = detailsUrl;
+    title.append(nameLink);
+    info.append(title, make("span", view.statusLabel, "source-state " + view.status));
     heading.append(mark, info);
     card.append(heading);
 
-    const time = snapshot?.lastSuccessAt ? formatDate(snapshot.lastSuccessAt) : "";
-    const detail = time ? "上次成功 " + time +
-      (["ok", "refreshing"].includes(status) ? "" : " · 显示旧数据") :
-      status === "waiting" ? "在官网完成登录后，返回这里刷新。" :
-      status === "not_connected" ? "连接后可读取该站任务。" : "";
-    if (detail) info.append(make("p", detail));
-    if (sourceWarnings[status]) card.append(make("p", snapshot?.message || sourceWarnings[status], "source-alert"));
-
-    if (snapshot?.courseTasksMessage && !isRefreshing) card.append(make("p", snapshot.courseTasksMessage, "source-alert"));
+    if (view.detail) info.append(make("p", view.detail));
+    if (view.warning) card.append(make("p", view.warning, "source-alert"));
+    if (view.courseTasksWarning) card.append(make("p", view.courseTasksWarning, "source-alert"));
 
     if (connected.get(platform.id) && platform.requestCourseTaskAccess && !courseTasksEnabled.get(platform.id)) {
       const enable = make("button", "启用课程任务", "source-task-access");
@@ -359,8 +368,8 @@ function renderSources() {
     }
 
     const controls = make("div", null, "source-controls");
-    const label = status === "not_connected" ? "连接" : status === "login_required" ? "重新登录" : "打开官网";
-    const button = make("button");
+    const label = view.siteLabel;
+    const button = make("button", null, "source-open");
     button.append(makeIcon("external"), label);
     button.type = "button";
     button.disabled = platformBusy(platform);
@@ -368,13 +377,22 @@ function renderSources() {
     button.addEventListener("click", () => openPlatform(platform));
     controls.append(button);
 
-    const refreshButton = make("button");
+    const refreshButton = make("button", null, "source-refresh");
     refreshButton.append(makeIcon("refresh"), isRefreshing ? "刷新中…" : "刷新状态");
     refreshButton.type = "button";
     refreshButton.disabled = !canRefresh(platform);
     refreshButton.setAttribute("aria-label", "刷新" + platform.name + "状态");
     refreshButton.addEventListener("click", () => refreshPlatforms([platform]));
     controls.append(refreshButton);
+
+    const disconnectButton = make("button", null, "source-disconnect");
+    disconnectButton.append(makeIcon("disconnect"), disconnecting.has(platform.id) ? "断开中…" : "断开连接");
+    disconnectButton.type = "button";
+    disconnectButton.disabled = platformBusy(platform);
+    disconnectButton.setAttribute("aria-label", `断开${platform.name}的扩展连接`);
+    disconnectButton.title = "清除此平台在扩展中的任务数据";
+    disconnectButton.addEventListener("click", () => disconnectPlatform(platform, disconnectButton));
+    controls.append(disconnectButton);
 
     if (platform.id === "yuketang") {
       const settings = make("div", null, "rain-settings");
@@ -407,12 +425,6 @@ function renderSources() {
       school.append(input, make("p", "官网课程链接中的 university_id，读取失败时可填写。"));
       settings.append(selector, school);
       card.append(settings);
-    }
-    if (platform.configured) {
-      const edit = make("a", "编辑接入", "source-config-link");
-      edit.href = "connect.html?edit=" + encodeURIComponent(platform.id);
-      edit.setAttribute("aria-label", "编辑接入 " + platform.name);
-      card.append(edit);
     }
     card.append(controls);
     return card;
@@ -459,14 +471,14 @@ function focusTask(id, fallback) {
 
 function hideUndo() {
   clearTimeout(undoTimer);
-  undoTaskId = null;
+  undoTask = null;
   toast.hidden = true;
   get("toast-announcement").textContent = "";
 }
 
 function showUndo(task, focusId) {
   clearTimeout(undoTimer);
-  undoTaskId = task.id;
+  undoTask = task;
   const message = `已将「${task.title}」设为完成`;
   get("toast-text").textContent = message;
   toast.hidden = false;
@@ -485,7 +497,7 @@ async function markTask(task, status, button, fromKeyboard = false) {
   const nextRow = row?.nextElementSibling ?? row?.previousElementSibling;
   const focusId = status === "done" ? nextRow?.dataset.taskId : task.id;
   try {
-    await storeManualTaskStatus(task.id, status);
+    if (!await storeManualTaskStatus(task, status)) return;
     if (status === null) manualTaskStatuses.delete(task.id);
     else manualTaskStatuses.set(task.id, status);
   } catch {
@@ -496,7 +508,7 @@ async function markTask(task, status, button, fromKeyboard = false) {
   }
   const restoreFocus = button === document.activeElement;
   if (status === "done") showUndo(task, focusId);
-  else if (status === null && undoTaskId === task.id) hideUndo();
+  else if (status === null && undoTask?.id === task.id) hideUndo();
   renderTasks();
   if (restoreFocus && fromKeyboard) {
     if (status === "done") {
@@ -662,7 +674,9 @@ function renderTasks() {
   const empty = get("empty");
   get("table-wrap").hidden = !filtered.length;
   empty.hidden = Boolean(filtered.length);
-  if (!filtered.length) {
+  if (!filtered.length && selectedPlatform && connected.get(selectedPlatform) === false) {
+    empty.textContent = "未连接，可在右侧进行连接";
+  } else if (!filtered.length) {
     empty.textContent = activeTasks.length || metricFilter !== "all" ? "当前筛选条件下没有任务。" : !hasConnected ? "连接任一平台即可开始。" :
       hasProblems || busy ? "暂无可确认的待办，请查看平台同步状态。" :
       hasSuccess ? "已同步的平台没有待办。" : "登录完成后，点击刷新全部。";
@@ -685,7 +699,9 @@ async function refreshPlatforms(candidates) {
   render();
   await Promise.all(targets.map(async platform => {
     try {
-      snapshots.set(platform.id, await platform.refresh());
+      const snapshot = await platform.refresh();
+      if (snapshot) snapshots.set(platform.id, snapshot);
+      else clearPlatformSession(platform.id);
     } catch {
       snapshots.set(platform.id, {
         ...snapshots.get(platform.id),
@@ -706,6 +722,11 @@ new ResizeObserver(() => updatePageJump()).observe(document.body);
 updatePageJump();
 
 refresh.addEventListener("click", () => refreshPlatforms(platforms));
+onPlatformDisconnected(id => {
+  if (disconnecting.has(id) || !platforms.some(platform => platform.id === id)) return;
+  clearPlatformSession(id);
+  render();
+});
 reducedMotion.addEventListener("change", () => {
   if (reducedMotion.matches) platformThumbAnimation?.cancel();
 });
@@ -770,7 +791,7 @@ document.addEventListener("keydown", event => {
   focusCourseFilter();
 });
 toastUndo.addEventListener("click", () => {
-  if (undoTaskId != null) markTask({ id: undoTaskId }, null, toastUndo);
+  if (undoTask) markTask(undoTask, null, toastUndo);
 });
 for (const button of sortButtons) {
   button.addEventListener("click", () => {

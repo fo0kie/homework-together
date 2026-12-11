@@ -7,6 +7,24 @@ export { rainRegions } from "./adapters/registry.js";
 
 const manualTaskStatusPrefix = "task-status:";
 const platformConfigsKey = "configured-platforms";
+const platformProfilesKey = "built-in-platform-profiles";
+const disconnectedPrefix = "platform-disconnected:";
+
+const platformSessionKey = id => disconnectedPrefix + id;
+
+async function isPlatformDisconnected(id) {
+  const key = platformSessionKey(id);
+  return (await chrome.storage.local.get(key))[key] === true;
+}
+
+export function onPlatformDisconnected(listener) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    for (const [key, change] of Object.entries(changes)) {
+      if (key.startsWith(disconnectedPrefix) && change.newValue === true) listener(key.slice(disconnectedPrefix.length));
+    }
+  });
+}
 
 export async function loadPlatformConfigs() {
   const saved = await chrome.storage.local.get(platformConfigsKey);
@@ -29,6 +47,49 @@ export async function savePlatformConfig(config, editing = false) {
   });
 }
 
+async function loadPlatformProfiles() {
+  const saved = await chrome.storage.local.get(platformProfilesKey);
+  return saved[platformProfilesKey] ?? {};
+}
+
+function describePlatform(adapter, profile = adapter) {
+  return {
+    id: adapter.id,
+    configured: adapter.configured ?? false,
+    name: profile.name || adapter.name,
+    iconUrl: profile.iconUrl,
+    iconDataUrl: profile.iconDataUrl,
+    loginUrl: adapter.loginUrl || "",
+    entryUrl: adapter.entryUrl,
+    origins: adapter.origins
+  };
+}
+
+export async function loadPlatformDetails(id) {
+  const { rainRegion, rainSchoolIds } = await loadRainSettings();
+  const adapter = createAdapters(rainRegion, rainSchoolIds?.[rainRegion]).find(item => item.id === id);
+  if (adapter) {
+    const [profiles, state] = await Promise.all([loadPlatformProfiles(), loadAdapterState(adapter)]);
+    return { ...describePlatform(adapter, profiles[id]), defaultName: adapter.name, state };
+  }
+  const config = (await loadPlatformConfigs()).find(item => item.id === id);
+  if (config) {
+    const configured = createConfiguredAdapter(config);
+    return { ...config, ...describePlatform(configured), state: await loadAdapterState(configured) };
+  }
+}
+
+export async function savePlatformProfile(id, { name, iconUrl, iconDataUrl }) {
+  const adapter = createAdapters().find(item => item.id === id);
+  if (!adapter) throw new Error("找不到该内置平台。");
+  await navigator.locks.request(platformProfilesKey, async () => {
+    const profiles = await loadPlatformProfiles();
+    if (name === adapter.name && !iconUrl && !iconDataUrl) delete profiles[id];
+    else profiles[id] = { name, iconUrl, iconDataUrl };
+    await chrome.storage.local.set({ [platformProfilesKey]: profiles });
+  });
+}
+
 export async function loadManualTaskStatuses() {
   const saved = await chrome.storage.local.get(null);
   const statuses = new Map();
@@ -40,10 +101,14 @@ export async function loadManualTaskStatuses() {
   return statuses;
 }
 
-export function storeManualTaskStatus(taskId, status) {
-  const key = manualTaskStatusPrefix + taskId;
-  if (status === null) return chrome.storage.local.remove(key);
-  return chrome.storage.local.set({ [key]: status });
+export function storeManualTaskStatus(task, status) {
+  return navigator.locks.request(platformSessionKey(task.platform), async () => {
+    if (await isPlatformDisconnected(task.platform)) return false;
+    const key = manualTaskStatusPrefix + task.id;
+    if (status === null) await chrome.storage.local.remove(key);
+    else await chrome.storage.local.set({ [key]: status });
+    return true;
+  });
 }
 
 export function loadRainSettings() {
@@ -74,44 +139,64 @@ function includeCourseTasks(snapshot, extra) {
   };
 }
 
+async function loadAdapterState(adapter) {
+  const [state, extra] = await Promise.all([
+    loadPlatformState(adapter),
+    adapter.courseTasks && loadPlatformState(adapter.courseTasks)
+  ]);
+  if (await isPlatformDisconnected(adapter.id)) return { connected: false, courseTasksEnabled: false };
+  const courseTasksEnabled = Boolean(extra?.connected);
+  const snapshot = includeCourseTasks(state.snapshot, courseTasksEnabled ? extra.snapshot : null);
+  return { ...state, snapshot, courseTasksEnabled };
+}
+
 async function refreshCourseTasks(adapter) {
   if (adapter && await chrome.permissions.contains(siteAccess(adapter))) {
     return syncPlatform(adapter, { readPage }, chrome.storage.local);
   }
 }
 
+async function disconnectPlatform(id) {
+  const key = platformSessionKey(id);
+  // A sync or manual edit in another dashboard must finish before we remove its data.
+  await navigator.locks.request(key, async () => {
+    const saved = await chrome.storage.local.get(null);
+    const snapshots = Object.keys(saved).filter(name => name.startsWith(`tasks:${id}:`));
+    const manualKeys = new Set(Object.keys(saved).filter(name => name.startsWith(`${manualTaskStatusPrefix}${id}:`)));
+    for (const snapshot of snapshots) {
+      for (const task of saved[snapshot]?.tasks ?? []) manualKeys.add(manualTaskStatusPrefix + task.id);
+    }
+    await chrome.storage.local.remove([...snapshots, ...manualKeys]);
+    await chrome.storage.local.set({ [key]: true });
+  });
+}
+
 export async function createPlatforms(rainRegion, schoolId) {
   const builtIn = createAdapters(rainRegion, schoolId);
-  const configured = (await loadPlatformConfigs())
+  const [configs, profiles] = await Promise.all([loadPlatformConfigs(), loadPlatformProfiles()]);
+  const configured = configs
     .filter(config => !builtIn.some(adapter => adapter.id === config.id))
     .map(createConfiguredAdapter);
   return [...builtIn, ...configured].map(adapter => ({
-    id: adapter.id,
-    name: adapter.name,
-    configured: adapter.configured ?? false,
-    iconUrl: adapter.iconUrl,
-    iconDataUrl: adapter.iconDataUrl,
-    loginUrl: adapter.loginUrl,
-    entryUrl: adapter.entryUrl,
+    ...describePlatform(adapter, adapter.configured ? adapter : profiles[adapter.id]),
     taskPage: task => adapter.taskPage?.(task) ?? task.url,
-    async loadState() {
-      const [state, extra] = await Promise.all([
-        loadPlatformState(adapter),
-        adapter.courseTasks && loadPlatformState(adapter.courseTasks)
-      ]);
-      const courseTasksEnabled = Boolean(extra?.connected);
-      const snapshot = includeCourseTasks(state.snapshot, courseTasksEnabled ? extra.snapshot : null);
-      return { ...state, snapshot, courseTasksEnabled };
+    loadState: () => loadAdapterState(adapter),
+    async requestAccess() {
+      if (!await chrome.permissions.request(siteAccess(adapter))) return false;
+      const key = platformSessionKey(adapter.id);
+      await navigator.locks.request(key, () => chrome.storage.local.remove(key));
+      return true;
     },
-    requestAccess: () => chrome.permissions.request(siteAccess(adapter)),
     requestCourseTaskAccess: adapter.courseTasks ? () => chrome.permissions.request(siteAccess(adapter.courseTasks)) : null,
     openSite: () => chrome.tabs.create({ url: adapter.loginUrl || adapter.entryUrl }),
-    async refresh() {
+    disconnect: () => disconnectPlatform(adapter.id),
+    refresh: () => navigator.locks.request(platformSessionKey(adapter.id), async () => {
+      if (await isPlatformDisconnected(adapter.id)) return;
       const [snapshot, extra] = await Promise.all([
         syncPlatform(adapter, { readPage }, chrome.storage.local),
         refreshCourseTasks(adapter.courseTasks)
       ]);
       return includeCourseTasks(snapshot, extra);
-    }
+    })
   }));
 }
