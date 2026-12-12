@@ -148,7 +148,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     }` });
   await resize(1440);
   await navigate();
-  const ready = () => document.querySelectorAll(".source").length === 6;
+  const ready = () => document.querySelectorAll("#cards .platform-card").length === 5;
   await waitFor(ready);
   await evaluate(async saved => chrome.storage.local.set(saved), {
     [chaoxingKey]: { ...snapshot([
@@ -180,271 +180,283 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   const read = selector => evaluate(selector => document.querySelector(selector)?.textContent, selector);
   const hidden = selector => evaluate(selector => document.querySelector(selector).hidden, selector);
   const taskRow = id => `[data-task-id="${id}"]`;
-  const badge = id => read(`${taskRow(id)} .badge`);
-  const relative = id => read(`${taskRow(id)} .deadline-relative`);
+  const badge = id => read(`${taskRow(id)} .status`);
+  const relative = id => read(`${taskRow(id)} td:nth-child(3) .sub`);
   const stored = id => evaluate(async id => (await chrome.storage.local.get(`task-status:${id}`))[`task-status:${id}`], id);
-  const metric = status => `.metric[data-metric="${status}"]`;
+  const metric = status => `.tab[data-filter="${status}"]`;
 
-  assert.deepEqual(await evaluate(() => [...document.querySelectorAll(".metric-label")].map(label => label.textContent)),
-    ["待办", "待完成", "已逾期", "待确认"]);
-  assert.equal(await read("#pending-count"), "07");
-  assert.equal(await read("#todo-count"), "05");
-  assert.equal(await read("#overdue-count"), "02");
-  assert.equal(await read("#unknown-count"), "02");
+  const counts = () => evaluate(() => [...document.querySelectorAll(".tab span")].map(span => span.textContent));
+  assert.deepEqual(await counts(), ["9", "5", "2", "2"]);
+  assert.equal(await read("#total"), "共 9 项任务 · 待办 7 项");
+  assert.equal(await read("#date"), "12 月 31 日　星期四");
+  await click("#today");
+  assert.deepEqual(await visibleTasks(), ["late-hours", "estimate-past"]);
+  await click("#today");
+  await click('[data-view="done"]');
+  assert.deepEqual(await visibleTasks(), ["drawn"]);
+  await click('[data-view="all"]');
   await click(metric("todo"));
   assert.deepEqual(await visibleTasks(), ["estimate-past", "urgent", "estimated", "later", "no-date"]);
-  assert.equal(await hidden("#filter-banner"), false);
-  assert.equal(await read("#filter-label"), "仅显示待完成任务");
+  assert.equal(await hidden("#banner"), false);
+  assert.equal(await read("#filterText"), "仅显示待完成任务");
   assert.equal(await evaluate(selector => document.querySelector(selector).ariaPressed, metric("todo")), "true");
   await click(metric("todo"));
   assert.equal((await visibleTasks()).length, 9);
   await click(metric("overdue"));
   assert.deepEqual(await visibleTasks(), ["late-days", "late-hours"]);
-  assert.equal(await hidden("#filter-banner"), false);
-  assert.equal(await read("#filter-label"), "仅显示已逾期任务");
+  assert.equal(await hidden("#banner"), false);
+  assert.equal(await read("#filterText"), "仅显示已逾期任务");
   assert.equal(await evaluate(selector => document.querySelector(selector).ariaPressed, metric("overdue")), "true");
   await click(metric("overdue"));
   assert.equal((await visibleTasks()).length, 9);
   await click(metric("unknown"));
   assert.deepEqual(await visibleTasks(), ["unknown", "mobile-unknown"]);
   await click(metric("all"));
-  assert.equal(await hidden("#filter-banner"), true);
+  assert.equal(await hidden("#banner"), true);
   await click(metric("unknown"));
-  await click("#clear-metric-filter");
+  await click("#clear");
   assert.equal((await visibleTasks()).length, 9);
-  assert.equal(await hidden("#filter-banner"), true);
+  assert.equal(await hidden("#banner"), true);
 
   assert.equal(await relative("late-hours"), "已逾期 5 小时");
   assert.equal(await relative("late-days"), "已逾期 2 天");
-  assert.equal(await relative("urgent"), "今天 · 剩 18 小时");
-  assert.equal(await relative("unknown"), "明天截止");
+  assert.equal(await relative("urgent"), "剩余 18 小时");
+  assert.equal(await relative("unknown"), "剩余 26 小时");
   assert.equal(await relative("mobile-unknown"), "2 天后");
   assert.equal(await relative("later"), "4 天后");
-  assert.equal(await relative("estimate-past"), undefined);
-  assert.equal(await relative("no-date"), undefined);
-  assert.match(await read(`${taskRow("estimated")} .deadline-date`), /^约 /);
+  assert.equal(await relative("estimate-past"), "");
+  assert.equal(await relative("no-date"), "");
+  assert.match(await read(`${taskRow("estimated")} .when`), /^约 /);
   assert.equal(await evaluate(() => document.querySelector('[data-task-id="estimated"] td[title]').title), "剩余2天");
-  assert.equal(await evaluate(() => document.querySelector('[data-task-id="urgent"] .task-title').href), "https://example.com/tasks/urgent");
+  assert.equal(await evaluate(() => document.querySelector('[data-task-id="urgent"] .name').href), "https://example.com/tasks/urgent");
   assert.equal(
-    await evaluate(() => document.querySelector('[data-task-id="unknown"] .task-title').href),
+    await evaluate(() => document.querySelector('[data-task-id="unknown"] .name').href),
     "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examnotes?courseId=11&classId=22&examId=33"
   );
 
   const thumbAligned = () => {
-    const thumb = document.getElementById("platform-thumb").getBoundingClientRect();
-    const selected = document.querySelector("#platform-options input:checked").closest("label").getBoundingClientRect();
-    return Math.abs(thumb.left - selected.left) < 1 && Math.abs(thumb.width - selected.width) < 1;
+    const thumb = document.getElementById("thumb").getBoundingClientRect();
+    const selected = document.querySelector("#platforms [aria-pressed=true]").getBoundingClientRect();
+    return Math.abs(thumb.top - selected.top) < 1 && Math.abs(thumb.height - selected.height) < 1;
   };
-  await waitFor(thumbAligned);
-  const width = await evaluate(() => [...document.querySelectorAll(".platform-option")].map(option => option.offsetWidth));
-  assert.ok(width[2] > width[0]);
-  await evaluate(() => document.querySelector("#platform-options input:checked").focus());
-  await press("ArrowRight", 39);
-  assert.equal(await evaluate(() => document.querySelector("#platform-options input:checked").value), cx);
+  await evaluate(() => document.querySelector('[data-view="done"]').focus());
+  await press("ArrowDown", 40);
+  assert.equal(await evaluate(() => document.activeElement.dataset.platform), cx);
   await waitFor(thumbAligned);
   await click(metric("todo"));
   assert.deepEqual(await visibleTasks(), ["estimate-past", "estimated", "no-date"]);
   await click(metric("unknown"));
   assert.deepEqual(await visibleTasks(), ["unknown"]);
-  await click("#clear-metric-filter");
+  await click("#clear");
   assert.equal((await visibleTasks()).length, 6);
-  await click('#platform-options label:has(input[value="zhihuishu"])');
-  assert.equal(await read("#empty"), "未连接，可在右侧进行连接");
-  await click('#platform-options label:has(input[value=""])');
+  await click('#platforms [data-platform="zhihuishu"]');
+  assert.equal(await read("#emptyText"), "未连接，可在平台管理中进行连接");
+  await click('[data-view="all"]');
 
-  await click("#course-trigger");
-  assert.equal(await hidden("#course-menu"), false);
+  await click("#course");
+  assert.equal(await hidden("#courseMenu"), false);
   assert.deepEqual(await evaluate(name => {
     const option = [...document.querySelectorAll(".course-option")].find(el => el.dataset.course === name);
     return [option.querySelector(".course-option-name").textContent, option.querySelector(".course-count").textContent,
       [...option.querySelectorAll(".course-dot")].map(dot => getComputedStyle(dot).backgroundColor)];
-  }, course), [course, "4", ["rgb(117, 71, 214)", "rgb(57, 128, 72)"]]);
+  }, course), [course, "4", ["rgb(235, 16, 28)", "rgb(24, 173, 70)"]]);
   await press("Escape", 27);
-  assert.equal(await hidden("#course-menu"), true);
-  assert.equal(await evaluate(() => document.activeElement.id), "course-trigger");
+  assert.equal(await hidden("#courseMenu"), true);
+  assert.equal(await evaluate(() => document.activeElement.id), "course");
   await press("ArrowDown", 40);
   await press("ArrowDown", 40);
   const chosen = await evaluate(() => document.activeElement.dataset.course);
   assert.ok(chosen);
   await press("Enter", 13);
-  assert.equal(await read("#course-label"), chosen);
-  assert.equal(await hidden("#course-clear"), false);
-  await click("#course-trigger");
-  assert.equal(await evaluate(() => document.querySelector('#course-menu [aria-selected="true"]').dataset.course), chosen);
-  await click("#list-title");
-  assert.equal(await hidden("#course-menu"), true);
-  await click("#course-clear");
-  assert.equal(await read("#course-label"), "全部课程");
+  assert.equal(await read("#courseText"), chosen);
+  assert.equal(await hidden("#clearCourse"), false);
+  await click("#course");
+  assert.equal(await evaluate(() => document.querySelector('#courseMenu [aria-selected="true"]').dataset.course), chosen);
+  await click("#title");
+  assert.equal(await hidden("#courseMenu"), true);
+  await click("#clearCourse");
+  assert.equal(await read("#courseText"), "全部课程");
 
-  const selectPlatform = id => click(`#platform-options label:has(input[value="${id}"])`);
+  const selectPlatform = id => click(id ? `#platforms [data-platform="${id}"]` : '[data-view="all"]');
   const completedTitles = () => evaluate(() =>
-    [...document.querySelectorAll("#manual-completed-list .task-title")].map(link => link.textContent));
+    [...document.querySelectorAll("#manual-completed-list [data-detail] span:first-child")].map(link => link.textContent));
 
-  await click(`${taskRow("mobile-unknown")} .action-done`);
-  await waitFor(() => document.querySelectorAll("#manual-completed-list li").length === 2);
+  await click(`${taskRow("mobile-unknown")} .status`);
+  await click('[data-mark="done"]');
+  await waitFor(() => document.querySelectorAll("#manual-completed-list .finished-row").length === 2);
   assert.equal(await read("#manual-completed-label"), "已手动完成 (2)");
   await click("#manual-completed-label");
   assert.deepEqual(await completedTitles(), ["任务 drawn", "任务 mobile-unknown"]);
 
   await selectPlatform(rain);
-  assert.equal(await hidden("#manual-completed"), true);
+  assert.equal(await hidden("#finished"), true);
   assert.deepEqual(await completedTitles(), []);
   assert.equal(await stored("drawn"), "done");
   assert.equal(await stored("mobile-unknown"), "done");
 
   await selectPlatform(cx);
-  assert.equal(await hidden("#manual-completed"), false);
+  assert.equal(await hidden("#finished"), false);
   assert.equal(await read("#manual-completed-label"), "已手动完成 (1)");
   assert.deepEqual(await completedTitles(), ["任务 drawn"]);
 
   await selectPlatform(mooc);
-  assert.equal(await hidden("#manual-completed"), false);
+  assert.equal(await hidden("#finished"), false);
   assert.equal(await read("#manual-completed-label"), "已手动完成 (1)");
   assert.deepEqual(await completedTitles(), ["任务 mobile-unknown"]);
   await click("#manual-completed-label");
-  await click("#manual-completed-list .restore-task");
-  await waitFor(() => document.getElementById("manual-completed").hidden);
+  await click("#manual-completed-list [data-restore]");
+  await waitFor(() => document.getElementById("finished").hidden);
   assert.equal(await badge("mobile-unknown"), "待确认");
 
   await selectPlatform("");
   assert.equal(await read("#manual-completed-label"), "已手动完成 (1)");
   await click("#manual-completed-label");
-  assert.equal(await read("#manual-completed-list .task-title"), "任务 drawn");
-  await click("#manual-completed-list .restore-task");
-  await waitFor(() => document.getElementById("manual-completed").hidden);
+  assert.equal(await read("#manual-completed-list [data-detail] span:first-child"), "任务 drawn");
+  await click("#manual-completed-list [data-restore]");
+  await waitFor(() => document.getElementById("finished").hidden);
   assert.equal(await stored("drawn"), undefined);
   assert.equal(await badge("drawn"), "待确认");
 
-  await evaluate(() => document.querySelector('[data-task-id="unknown"] .action-done').focus());
+  await evaluate(() => document.querySelector('[data-task-id="unknown"] .status').focus());
   await press("Enter", 13);
-  await waitFor(() => !document.getElementById("undo-toast").hidden);
-  assert.equal(await read("#toast-text"), "已将「任务 unknown」设为完成");
-  assert.equal(await evaluate(() => document.activeElement.id), "toast-undo");
+  await evaluate(() => document.querySelector('[data-mark="done"]').focus());
+  await press("Enter", 13);
+  await waitFor(() => document.activeElement.id === "undo");
+  assert.equal(await read("#message"), "已将「任务 unknown」设为完成");
+  assert.equal(await evaluate(() => document.activeElement.id), "undo");
   assert.equal(await stored("unknown"), "done");
   assert.equal((await visibleTasks()).includes("unknown"), false);
   await press("Enter", 13);
-  await waitFor(() => document.getElementById("undo-toast").hidden);
+  await waitFor(() => document.getElementById("undo").hidden);
   assert.equal(await stored("unknown"), undefined);
   assert.equal(await badge("unknown"), "待确认");
 
-  await pointerClick(`${taskRow("unknown")} .action-todo`);
-  await waitFor(() => document.querySelector('[data-task-id="unknown"] .manual-todo'));
+  await waitFor(() => !document.querySelector("#task-list").getAnimations({ subtree: true }).length);
+  await pointerClick(`${taskRow("unknown")} .status`);
+  assert.ok(await evaluate(() => document.querySelector("#dialog").open));
+  await pointerClick('[data-mark="todo"]');
+  await waitFor(() => document.querySelector('[data-task-id="unknown"] .quick'));
   assert.equal(await stored("unknown"), "todo");
   assert.equal(await badge("unknown"), "待完成 · 手动");
-  assert.equal(await evaluate(() => getComputedStyle(document.querySelector('[data-task-id="unknown"] .task-status-actions')).opacity), "0");
-  await pointerClick(`${taskRow("unknown")} .action-done`);
-  await waitFor(() => !document.getElementById("undo-toast").hidden);
-  assert.equal(await evaluate(() => getComputedStyle(document.querySelector('[data-task-id="mobile-unknown"] .task-status-actions')).opacity), "0");
-  await waitFor(() => document.getElementById("undo-toast").hidden);
+  assert.equal(await evaluate(() => getComputedStyle(document.querySelector('[data-task-id="unknown"] .quick>div')).opacity), "0");
+  await pointerClick(`${taskRow("unknown")} [data-quick="done"]`);
+  await waitFor(() => document.querySelector("#message").textContent.includes("设为完成"));
+  assert.equal(await evaluate(() => document.querySelector('[data-task-id="mobile-unknown"] .quick')), null);
+  await waitFor(() => document.getElementById("toast").hidden);
   assert.equal(await stored("unknown"), "done");
   await page("Page.reload");
   await waitFor(() => document.getElementById("manual-completed-label").textContent === "已手动完成 (1)");
   await click("#manual-completed-label");
-  await click("#manual-completed-list .restore-task");
-  await waitFor(() => document.getElementById("manual-completed").hidden);
+  await click("#manual-completed-list [data-restore]");
+  await waitFor(() => document.getElementById("finished").hidden);
   assert.equal(await stored("unknown"), undefined);
   assert.equal(await badge("unknown"), "待确认");
 
-  const platformStyles = await evaluate(platformIds => platformIds.map(id => {
-    const card = document.querySelector(`.source[data-platform="${id}"]`);
-    const source = document.querySelector(`.task-source[data-platform="${id}"]`);
-    return [getComputedStyle(card.querySelector(".source-mark")).color, getComputedStyle(source, "::before").backgroundColor,
-      card.classList.contains("source-warning"), card.querySelector(".source-alert")?.textContent ?? null];
+  const platformStyles = await evaluate(ids => ids.map(id => {
+    const card = document.querySelector(`#cards [data-platform="${id}"]`);
+    const nav = document.querySelector(`#platforms [data-platform="${id}"]`);
+    const mark = card.querySelector(".brand-icon");
+    const source = [...document.querySelectorAll("#task-list .source")].find(node => node.textContent === card.querySelector(".identity").textContent);
+    return [getComputedStyle(mark).color, [nav, source].every(node => node.querySelector(".brand-icon").isEqualNode(mark)),
+      card.querySelector("p.warning")?.textContent ?? null];
   }), [cx, mooc, rain]);
   assert.deepEqual(platformStyles, [
-    ["rgb(117, 71, 214)", "rgb(117, 71, 214)", false, null],
-    ["rgb(57, 128, 72)", "rgb(57, 128, 72)", true, "登录已失效，请重新登录。"],
-    ["rgb(40, 112, 189)", "rgb(40, 112, 189)", true, "读取课程进度不完整。"]
+    ["rgb(235, 16, 28)", true, null],
+    ["rgb(24, 173, 70)", true, "登录已失效，请重新登录。"],
+    ["rgb(32, 149, 255)", true, "读取课程进度不完整。"]
   ]);
-  assert.equal(await read(".source-placeholder h3"), "接入新平台");
-  assert.equal(await read('.source[data-platform="educoder"] h3'), "头歌");
-  assert.equal(await read('.source[data-platform="zhihuishu"] h3'), "智慧树");
-  assert.equal(await evaluate(() => document.querySelectorAll(".platform-option").length), 6);
-  assert.equal(await evaluate(() => getComputedStyle(document.querySelector('[data-task-id="urgent"] td')).boxShadow.includes("3px")), true);
-
-  await resize(1020, 1500);
-  assert.equal(await evaluate(() => {
-    const rain = document.querySelector('.source[data-platform="yuketang"]').getBoundingClientRect();
-    const educoder = document.querySelector('.source[data-platform="educoder"]').getBoundingClientRect();
-    const placeholder = document.querySelector(".source-placeholder").getBoundingClientRect();
-    return rain.right < educoder.left && rain.top === educoder.top &&
-      rain.height === educoder.height && placeholder.top > educoder.top;
-  }), true);
-  for (const width of [640, 390, 320]) {
+  assert.match(await read("#addPlatform"), /接入新平台/);
+  assert.equal(await read('#cards [data-platform="educoder"] .identity'), "头歌");
+  assert.equal(await read('#cards [data-platform="zhihuishu"] .identity'), "智慧树");
+  assert.equal(await evaluate(() => document.querySelectorAll("#platforms .nav").length), 5);
+  assert.match(await read('#cards [data-platform="icourse163"] .note'), /显示旧数据/);
+  assert.equal(await read("#syncInfo"), "2 个平台需处理");
+  for (const width of [1440, 1010, 681, 680, 390, 320]) {
     await resize(width);
-    await waitFor(thumbAligned);
-    assert.equal(await evaluate(() => {
-      const cards = [...document.querySelectorAll(".metric")].map(card => card.getBoundingClientRect());
-      return cards.every(card => card.top === cards[0].top && card.left >= 0 && card.right <= innerWidth);
-    }), true, `overview cards at ${width}px`);
-    assert.equal(await evaluate(() => {
+    assert.ok(await evaluate(() => {
+      const tabs = [...document.querySelectorAll(".tab")].map(card => card.getBoundingClientRect());
       const row = document.querySelector('[data-task-id="urgent"]');
-      const title = row.querySelector(".course-name").getBoundingClientRect();
-      const date = row.querySelector(".deadline-date").getBoundingClientRect();
-      const relative = row.querySelector(".deadline-relative").getBoundingClientRect();
-      const source = row.querySelector(".task-source").getBoundingClientRect();
-      const status = row.querySelector(".badge").getBoundingClientRect();
-      return title.bottom < date.top && date.right < relative.left && Math.abs(date.top - relative.top) <= 3 &&
-        relative.bottom < source.top && source.right < status.left && source.top <= status.bottom &&
-        relative.right < row.getBoundingClientRect().right && getComputedStyle(row).borderLeftWidth === "3px" &&
-        getComputedStyle(row.firstElementChild).boxShadow === "none" &&
-        document.querySelector(".source-placeholder").offsetTop > document.querySelector('.source[data-platform="yuketang"]').offsetTop &&
-        document.documentElement.scrollWidth === document.documentElement.clientWidth &&
-        getComputedStyle(document.querySelector('[data-task-id="mobile-unknown"] .task-status-actions')).opacity === "1";
-    }), true, `card layout at ${width}px`);
-    await click("#course-trigger");
+      const mobile = innerWidth <= 680;
+      const cells = [...row.cells].slice(0, 4).map(cell => cell.getBoundingClientRect());
+      const [title, source, date, status] = cells;
+      return tabs.every(tab => tab.top === tabs[0].top && tab.left >= 0 && tab.right <= innerWidth) &&
+        (getComputedStyle(row).display === "grid") === mobile &&
+        (getComputedStyle(document.querySelector("#mobile")).display === "flex") === (innerWidth <= 1010) &&
+        (mobile ? title.bottom <= source.top && title.right <= status.left && source.top <= date.top :
+          title.right <= source.left && source.right <= date.left && date.right <= status.left) &&
+        document.documentElement.scrollWidth === document.documentElement.clientWidth;
+    }), `layout at ${width}px`);
+    await click("#course");
     assert.equal(await evaluate(() => {
-      const menu = document.getElementById("course-menu").getBoundingClientRect();
+      const menu = document.getElementById("courseMenu").getBoundingClientRect();
       return menu.left >= 0 && menu.right <= innerWidth;
     }), true);
     await press("Escape", 27);
   }
-  await click('.sort-button[data-sort="deadline"]');
+  await click("#mobileSort");
+  await click('#dialog [data-sort="deadline"]');
+  await click("#dialog .primary");
   assert.equal((await visibleTasks())[0], "later");
 
-  await click('.source[data-platform="chaoxing"] .source-task-access');
+  await click("#mobileManage");
+  await click('#cards [data-platform="chaoxing"] [data-act="access"]');
+  await click("#confirm");
   assert.equal(await evaluate(() => window.requestedOrigin), "https://mobilelearn.chaoxing.com/*");
-  await click('.source[data-platform="icourse163"] .source-refresh');
-  await waitFor(() => document.querySelector('.source[data-platform="icourse163"] .source-state.ok'));
+  await click('#cards [data-platform="icourse163"] [data-act=refresh]');
+  await waitFor(() => document.querySelector('#cards [data-platform="icourse163"] .meta.ok'));
   assert.equal((await visibleTasks()).includes("urgent"), false);
   await evaluate(() => { window.refreshError = "模拟读取失败"; });
-  await click('.source[data-platform="icourse163"] .source-refresh');
-  await waitFor(() => document.querySelector('.source[data-platform="icourse163"].source-warning .source-state.error'));
-  assert.equal(await read('.source[data-platform="icourse163"] .source-alert'), "模拟读取失败");
-  await click(".school-settings summary");
+  await click('#cards [data-platform="icourse163"] [data-act=refresh]');
+  await waitFor(() => document.querySelector('#cards [data-platform="icourse163"] .meta.error'));
+  assert.equal(await read('#cards [data-platform="icourse163"] p.warning'), "模拟读取失败");
+  await click(".rain details summary");
   await evaluate(() => {
-    const school = document.querySelector(".school-settings input");
+    const school = document.querySelector(".rain details input");
     school.value = "42";
-    school.dispatchEvent(new Event("change"));
+    school.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await waitFor(async () => (await chrome.storage.local.get("rainSchoolIds")).rainSchoolIds?.changjiang === "42");
-  await waitFor(() => !document.querySelector(".rain-settings select").disabled);
-  await evaluate(() => {
-    const region = document.querySelector(".rain-settings select");
-    region.value = "standard";
-    region.dispatchEvent(new Event("change"));
-  });
-  await waitFor(async () => (await chrome.storage.local.get("rainRegion")).rainRegion === "standard");
-  await waitFor(() => !document.querySelector(".rain-settings select").disabled);
-  assert.equal(await evaluate(() => document.querySelector(".school-settings input").value), "");
+  await waitFor(() => !document.querySelector(".rain select").disabled);
+  const switchRegion = async value => {
+    await evaluate(value => {
+      const selector = document.querySelector(".rain select");
+      selector.value = value;
+      selector.dispatchEvent(new Event("change", { bubbles: true }));
+    }, value);
+    await waitFor(async value => (await chrome.storage.local.get("rainRegion")).rainRegion === value, value);
+    await waitFor(() => !document.querySelector(".rain select").disabled);
+    return evaluate(() => document.querySelector(".rain details input").value);
+  };
+  for (const [region, id] of [["hetang", "43"], ["huanghe", "44"], ["standard", "45"]]) {
+    assert.equal(await switchRegion(region), "");
+    await evaluate(value => {
+      document.querySelector(".rain input").value = value;
+      document.querySelector(".rain form").requestSubmit();
+    }, id);
+    await waitFor(() => !document.querySelector(".rain select").disabled);
+  }
+  assert.equal(await switchRegion("changjiang"), "42");
+  assert.deepEqual(await evaluate(async () => (await chrome.storage.local.get("rainSchoolIds")).rainSchoolIds),
+    { changjiang: "42", hetang: "43", huanghe: "44", standard: "45" });
 
+  await click("#backToTasks");
   await resize(1440, 4000);
-  await waitFor(() => getComputedStyle(document.querySelector("#page-jump")).visibility === "hidden");
+  await waitFor(() => document.querySelector("#jump").hidden);
   await resize(1440, 520);
-  assert.equal(await evaluate(() => document.querySelector("#page-jump").hasAttribute("data-visible")), false);
+  assert.equal(await evaluate(() => document.querySelector("#jump").hidden), true);
   await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await evaluate(() => window.scrollTo(0, (document.scrollingElement.scrollHeight - innerHeight) / 2));
   const pageJumpLabel = label => waitFor(label => {
-    const button = document.querySelector("#page-jump");
-    return button.getAttribute("aria-label") === label && getComputedStyle(button).visibility === "visible";
+    const button = document.querySelector("#jump");
+    return button.getAttribute("aria-label") === label && !button.hidden;
   }, label);
   await pageJumpLabel("跳到底部");
   await evaluate(async () => {
-    const button = document.querySelector("#page-jump");
+    const button = document.querySelector("#jump");
     await Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished));
   });
   const sampleJumpAnimation = delta => evaluate(async delta => {
-    const button = document.querySelector("#page-jump");
+    const button = document.querySelector("#jump");
     window.scrollBy(0, delta);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const animations = button.getAnimations({ subtree: true });
@@ -452,36 +464,32 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
       animation.pause();
       animation.currentTime = animation.effect.getTiming().duration / 2;
     }
-    const paths = [...button.querySelectorAll("path")].map(path => {
-      const style = getComputedStyle(path);
-      const offset = style.transform === "none" ? 0 : new DOMMatrix(style.transform).m42;
-      return [Math.round(offset * 100) / 100, Math.round(Number(style.opacity) * 100) / 100];
-    });
+    const transform = getComputedStyle(button.querySelector("svg")).transform;
     for (const animation of animations) animation.finish();
-    return { count: animations.length, paths };
+    return transform !== "none" && Math.abs(new DOMMatrix(transform).b) > 0.01;
   }, delta);
-  assert.deepEqual(await sampleJumpAnimation(-60), { count: 5, paths: [[-4, 1], [-2, 0.75], [6, 0.25]] });
+  assert.ok(await sampleJumpAnimation(-60));
   await pageJumpLabel("回到顶部");
-  assert.deepEqual(await sampleJumpAnimation(60), { count: 5, paths: [[-12, 1], [-6, 0.25], [2, 0.75]] });
+  assert.ok(await sampleJumpAnimation(60));
   await pageJumpLabel("跳到底部");
-  await pointerClick("#page-jump");
+  await pointerClick("#jump");
   await waitFor(() => {
     const { scrollHeight, scrollTop, clientHeight } = document.scrollingElement;
     return scrollHeight - scrollTop - clientHeight <= 1 &&
-      !document.querySelector("#page-jump").hasAttribute("data-visible");
+      document.querySelector("#jump").hidden;
   });
   await evaluate(() => window.scrollBy(0, -60));
   await pageJumpLabel("回到顶部");
-  await evaluate(() => document.querySelector("#page-jump").focus());
+  await evaluate(() => document.querySelector("#jump").focus());
   await press("Enter", 13);
-  await waitFor(() => scrollY <= 1 && !document.querySelector("#page-jump").hasAttribute("data-visible"));
+  await waitFor(() => scrollY <= 1 && document.querySelector("#jump").hidden);
   await resize(320, 680);
   await evaluate(() => window.scrollBy(0, 60));
   await pageJumpLabel("跳到底部");
   assert.equal(await evaluate(() => {
-    const button = document.querySelector("#page-jump").getBoundingClientRect();
+    const button = document.querySelector("#jump").getBoundingClientRect();
     return button.right > innerWidth - 24 && button.right <= innerWidth &&
-      button.bottom > innerHeight - 24 && button.bottom <= innerHeight;
+      Math.abs(button.bottom - innerHeight + (document.querySelector("#toast").hidden ? 16 : 80)) < 1;
   }), true);
 });
 
@@ -490,7 +498,7 @@ test("rapid platform switching retargets the moving thumb and keeps the dashboar
   await resize(1440, 1250);
   await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await navigate();
-  await waitFor(() => document.querySelector("#platform-options input:checked"));
+  await waitFor(() => document.querySelector("#platforms .nav"));
   await evaluate(async () => {
     const now = Date.now();
     const snapshot = (platform, count) => ({
@@ -515,73 +523,48 @@ test("rapid platform switching retargets the moving thumb and keeps the dashboar
   const position = () => evaluate(() => ({
     overflowing: document.scrollingElement.scrollHeight > innerHeight,
     gutter: innerWidth - document.body.getBoundingClientRect().width,
-    left: [".topbar-inner", "#task-board", ".connections"].map(selector => document.querySelector(selector).getBoundingClientRect().left)
+    left: ["#rail", "#workspace", "#board .page"].map(selector => document.querySelector(selector).getBoundingClientRect().left)
   }));
   const all = await position();
   assert.equal(all.overflowing, true);
   assert.equal(all.gutter, 18);
 
-  await evaluate(() => {
-    document.querySelector('#platform-options label:has(input[value="chaoxing"])').click();
-    const [animation] = document.querySelector("#platform-thumb").getAnimations();
-    animation.pause();
-    animation.currentTime = 65;
-  });
+  await evaluate(() => document.querySelector('#platforms [data-platform="chaoxing"]').click());
   await waitFor(() => document.querySelectorAll("#task-list tr").length === 6);
+  await waitFor(() => !document.querySelector("#task-list").getAnimations({ subtree: true }).length);
   assert.deepEqual(await position(), { ...all, overflowing: false });
-
-  const retarget = platform => evaluate(platform => {
-    const thumb = document.querySelector("#platform-thumb");
-    const measure = node => {
-      const { left, width } = node.getBoundingClientRect();
-      return { left, width };
-    };
-    const [previous] = thumb.getAnimations();
-    const before = measure(thumb);
-    const option = document.querySelector(`#platform-options label:has(input[value="${platform}"])`);
-    option.click();
-    const animations = thumb.getAnimations();
-    const [next] = animations;
-    next.pause();
-    next.currentTime = 0;
-    const start = measure(thumb);
-    next.currentTime = 65;
-    return {
-      before, start, moving: measure(thumb), target: measure(option), activeAnimations: animations.length,
-      previousCancelled: previous.playState === "idle", timing: next.effect.getTiming()
-    };
-  }, platform);
-  for (const [platform, direction] of [["icourse163", 1], ["", -1]]) {
-    const { before, start, moving, target, activeAnimations, previousCancelled, timing } = await retarget(platform);
-    assert.equal(activeAnimations, 1);
-    assert.equal(previousCancelled, true);
-    assert.ok(Math.abs(start.left - before.left) < 0.1);
-    assert.ok(Math.abs(start.width - before.width) < 0.1);
-    assert.ok((moving.left - start.left) * direction > 1);
-    assert.ok((target.left - moving.left) * direction > 1);
-    assert.equal(timing.duration, 240);
-    assert.equal(timing.easing, "cubic-bezier(0.2, 0.7, 0.3, 1)");
-  }
-  await evaluate(async () => {
-    const [animation] = document.querySelector("#platform-thumb").getAnimations();
-    animation.play();
-    await animation.finished;
+  const movement = await evaluate(async () => {
+    const thumb = document.getElementById("thumb");
+    const top = () => thumb.getBoundingClientRect().top;
+    const start = top();
+    document.querySelector('#platforms [data-platform="icourse163"]').click();
+    const [first] = thumb.getAnimations();
+    first.pause();
+    first.currentTime = 65;
+    const mid = top();
+    const target = document.querySelector('#platforms [data-platform="yuketang"]');
+    target.click();
+    const [next] = thumb.getAnimations();
+    const retarget = top();
+    await next.finished;
+    return { start, mid, retarget, end: top(), goal: target.getBoundingClientRect().top,
+      duration: first.effect.getTiming().duration };
   });
+  assert.equal(movement.duration, 240);
+  assert.ok(movement.start < movement.mid && movement.mid < movement.end);
+  assert.ok(Math.abs(movement.mid - movement.retarget) < 1);
+  assert.ok(Math.abs(movement.end - movement.goal) < 1);
+  await evaluate(() => document.querySelector('[data-view="all"]').click());
   await waitFor(() => document.querySelectorAll("#task-list tr").length === 71);
   assert.deepEqual(await position(), all);
-  assert.equal(await evaluate(() => {
-    const thumb = document.querySelector("#platform-thumb").getBoundingClientRect();
-    const option = document.querySelector("#platform-options input:checked").closest("label").getBoundingClientRect();
-    return Math.abs(thumb.left - option.left) < 1 && Math.abs(thumb.width - option.width) < 1;
-  }), true);
 
   await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   assert.equal(await evaluate(() => {
-    const option = document.querySelector('#platform-options label:has(input[value="chaoxing"])');
+    const option = document.querySelector('#platforms [data-platform="chaoxing"]');
     option.click();
-    const thumb = document.querySelector("#platform-thumb");
+    const thumb = document.querySelector("#thumb");
     return thumb.getAnimations().length === 0 &&
-      Math.abs(thumb.getBoundingClientRect().left - option.getBoundingClientRect().left) < 1;
+      Math.abs(thumb.getBoundingClientRect().top - option.getBoundingClientRect().top) < 1;
   }), true);
 });
 
@@ -595,8 +578,8 @@ test("the connection form registers a platform and its page adapter supplies das
   const missingIcon = "https://images.fixture.test/missing.svg";
   const localImage = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128"><rect width="256" height="128" fill="blue"/></svg>';
   const preview = "#platform-icon-preview";
-  const card = '.connections .source[data-platform="campus_lms"]';
-  const cardMark = card + " .source-mark";
+  const card = '#cards [data-platform="campus_lms"]';
+  const cardMark = card + " .brand-icon";
   const imageBody = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="green"/></svg>').toString("base64");
   const availableImages = new Set([loginIcon, taskIcon, customIcon]);
   onEvent("Fetch.requestPaused", async ({ requestId, request }) => {
@@ -611,7 +594,7 @@ test("the connection form registers a platform and its page adapter supplies das
     const element = document.querySelector(mark);
     const image = element?.querySelector("img");
     return image?.src === url && !image.hidden && image.naturalWidth > 0 &&
-      getComputedStyle(element.querySelector(".icon")).display === "none";
+      getComputedStyle(element.querySelector("span")).display === "none";
   }, mark, url);
   await page("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (chrome.permissions) {
@@ -633,26 +616,27 @@ test("the connection form registers a platform and its page adapter supplies das
       });
     }` });
   await navigate();
-  await waitFor(() => document.querySelector(".source-placeholder"));
-  await pointerClick(".source-placeholder");
+  await waitFor(() => document.querySelector("#cards article"));
+  await pointerClick("#mobileManage");
+  await waitFor(() => !document.querySelector("#manager").getAnimations().length);
+  await pointerClick("#addPlatform");
   await waitFor(() => document.getElementById("save-platform")?.disabled === false);
-  assert.equal(await evaluate(() => location.pathname), "/connect.html");
-
+  assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
   await resize(320);
-  assert.equal(await evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
-  assert.equal(await evaluate(() => {
-    const preview = document.querySelector("#platform-icon-preview");
-    const permission = document.querySelector("#site-permission");
-    const address = document.querySelector("#icon-url");
-    const mark = preview.getBoundingClientRect();
-    const field = permission.getBoundingClientRect();
-    return preview.closest("fieldset") === permission.closest("fieldset") &&
-      mark.top > field.bottom && mark.left >= field.left && mark.right < address.getBoundingClientRect().left;
-  }), true);
+  assert.ok(await evaluate(() => {
+    const dialog = document.querySelector("#dialog");
+    return dialog.open && dialog.scrollWidth === dialog.clientWidth &&
+      document.querySelector("#sampleCard article").inert &&
+      document.querySelector("#site-permission").getBoundingClientRect().top >
+        document.querySelector("#sampleNav").getBoundingClientRect().bottom;
+  }));
   assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), false);
   const templatePath = "/backend/adapters/adapter-template.js";
   const templateUrl = await evaluate(path => new URL(path, location.href).href, templatePath);
-  await pointerClick(".template-preview");
+  await click("#guide > summary");
+  await click("#template-preview summary");
+  await waitFor(() => document.querySelector("#template-preview pre").textContent);
+  await click("#template-preview a");
   let templateTab;
   for (let attempt = 0; !templateTab && attempt < 120; attempt++) {
     const { targetInfos } = await send("Target.getTargets");
@@ -673,7 +657,9 @@ test("the connection form registers a platform and its page adapter supplies das
   const template = await readFile(new URL("../extension" + templatePath, import.meta.url));
   assert.equal(result.value, new TextDecoder().decode(template));
   await send("Target.closeTarget", { targetId: templateTab.targetId });
-  assert.equal(await evaluate(() => location.pathname), "/connect.html");
+  assert.equal(await evaluate(() => document.querySelector("#template-preview pre").textContent), result.value);
+  await click("#guide > summary");
+  assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
 
   const fill = fields => evaluate(fields => {
     for (const [name, value] of Object.entries(fields)) {
@@ -723,7 +709,7 @@ test("the connection form registers a platform and its page adapter supplies das
 
   await page("Page.setInterceptFileChooserDialog", { enabled: true });
   const fileChooser = new Promise(resolve => onEvent("Page.fileChooserOpened", resolve));
-  await pointerClick(".connect-icon-upload span");
+  await pointerClick("#icon-file");
   assert.equal((await fileChooser).mode, "selectSingle");
   await page("Page.setInterceptFileChooserDialog", { enabled: false });
   await chooseIconFile("broken image", "image/svg+xml");
@@ -741,18 +727,20 @@ test("the connection form registers a platform and its page adapter supplies das
   await waitFor(selector => document.querySelector(selector), card);
   await waitForIcon(cardMark, localIcon);
   assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
-  assert.ok(await evaluate(() => document.querySelector('input[name="platform"][value="campus_lms"]')));
+  assert.ok(await evaluate(() => document.querySelector('#platforms [data-platform="campus_lms"]')));
   assert.equal(await evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), true);
-  assert.equal(await evaluate(selector => document.querySelector(selector + " .source-state").textContent, card), "未连接");
+  assert.equal(await evaluate(selector => document.querySelector(selector + " .meta").textContent, card), "未连接");
 
-  const connect = card + " .source-controls button:first-child";
-  const refresh = card + " .source-refresh";
+  const connect = card + " [data-act=connect]";
+  const refresh = card + " [data-act=refresh]";
   await click(connect);
+  await click("#confirm");
   await waitFor(() => window.requestedOrigins);
   assert.deepEqual(await evaluate(() => window.requestedOrigins), [taskOrigin + "/*"]);
   assert.equal(await evaluate(() => window.openedSite), undefined);
   await evaluate(() => { window.acceptPermission = true; });
   await click(connect);
+  await click("#confirm");
   await waitFor(url => window.openedSite === url, loginUrl);
   await click(refresh);
   await waitFor(() => window.reader);
@@ -776,8 +764,8 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.ok(!reading.exceptionDetails, reading.exceptionDetails?.text);
   assert.equal(reading.result.value.status, "ok");
   await evaluate(result => window.finishRead(result), reading.result.value);
-  await waitFor(() => document.querySelector("#task-list .task-title")?.textContent === "图的遍历");
-  assert.equal(await evaluate(() => document.querySelector("#task-list .task-title").href), taskOrigin + "/tasks/42");
+  await waitFor(() => document.querySelector("#task-list .name")?.textContent === "图的遍历");
+  assert.equal(await evaluate(() => document.querySelector("#task-list .name").href), taskOrigin + "/tasks/42");
   const task = await evaluate(async () => {
     const key = "tasks:campus_lms:courses.fixture.test";
     return (await chrome.storage.local.get(key))[key].tasks[0];
@@ -786,62 +774,30 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.equal(task.course, "数据结构");
   assert.equal(task.dueAt, Date.parse("2099-12-31T22:00:00+08:00"));
 
-  const cardLayout = selector => evaluate(selector => {
-    const card = document.querySelector(selector);
-    const scale = Number(getComputedStyle(card).getPropertyValue("--preview-scale") || 1);
-    const boxes = ["", ".source-mark", "h3", ".source-state", ".source-info p", ".source-controls button"]
-      .flatMap(part => part ? [...card.querySelectorAll(part)] : [card])
-      .map(element => {
-        const { width, height } = element.getBoundingClientRect();
-        return [width / scale, height / scale];
-      });
-    return { scale, boxes, detail: card.querySelector(".source-info p").textContent };
-  }, selector);
-  await resize(320);
-  const mobileCard = await cardLayout(card);
   await resize(1424);
-  const desktopCard = await cardLayout(card);
-  await click(card + " .source-name-link");
+  await click(card + " .identity");
   await waitFor(() => document.getElementById("save-platform")?.disabled === false);
   assert.equal(await evaluate(() => document.getElementById("save-platform").textContent), "保存修改");
-  assert.equal(await evaluate(() => document.getElementById("connect-site").href), loginUrl);
+  assert.equal(await evaluate(() => document.querySelector('[name="loginUrl"]').value), loginUrl);
+  assert.equal(await evaluate(() => document.querySelector("#connect-site").href), loginUrl);
   assert.equal(await evaluate(() => document.getElementById("reset-platform").hidden), true);
-  await resize(1424);
-  assert.equal(await evaluate(() => {
-    const editor = document.querySelector("#appearance-fields").getBoundingClientRect();
-    const preview = document.querySelector(".connect-preview").getBoundingClientRect();
-    const panel = document.querySelector("#platform-appearance").getBoundingClientRect();
-    return editor.right < preview.left && editor.top === preview.top && panel.width === 960 &&
-      Math.abs(panel.left - (innerWidth - panel.right)) <= 1;
-  }), true);
-  await resize(320);
-  await waitFor(() => {
-    const scale = Number(document.querySelector(".connect-preview-card").style.getPropertyValue("--preview-scale"));
-    return scale > 0 && scale < 1;
-  });
-  assert.equal(await evaluate(() => {
-    const editor = document.querySelector("#appearance-fields").getBoundingClientRect();
-    const preview = document.querySelector(".connect-preview");
-    const bounds = preview.getBoundingClientRect();
-    const controls = [...preview.querySelectorAll(".source-controls > button")];
-    return editor.bottom < bounds.top && editor.left === bounds.left &&
-      controls.length === 3 && controls.every(control =>
-        control.scrollWidth === control.clientWidth && control.querySelector("svg path")?.getBoundingClientRect().width > 0) &&
-      document.documentElement.scrollWidth === document.documentElement.clientWidth;
-  }), true);
-  const mobilePreview = await cardLayout(".connect-preview-card");
-  await resize(1424);
-  await waitFor(() => document.querySelector(".connect-preview-card").style.getPropertyValue("--preview-scale") === "1");
-  const desktopPreview = await cardLayout(".connect-preview-card");
-  assert.equal(desktopPreview.scale, 1);
-  assert.ok(mobilePreview.scale > 0 && mobilePreview.scale < 1);
-  for (const [actual, preview] of [[desktopCard, desktopPreview], [mobileCard, mobilePreview]]) {
-    assert.equal(preview.detail, actual.detail);
-    assert.equal(preview.boxes.length, actual.boxes.length);
-    for (const [index, [width, height]] of preview.boxes.entries()) {
-      assert.ok(Math.abs(width - actual.boxes[index][0]) < 1, `Preview width for element ${index}: ${width} vs ${actual.boxes[index][0]}`);
-      assert.ok(Math.abs(height - actual.boxes[index][1]) < 1, `Preview height for element ${index}: ${height} vs ${actual.boxes[index][1]}`);
-    }
+  await waitFor(() => !document.querySelector("#dialog").getAnimations().length);
+  for (const width of [1424, 320]) {
+    await resize(width);
+    assert.ok(await evaluate(selector => {
+      const editor = document.querySelector("#appearance-fields").getBoundingClientRect();
+      const preview = document.querySelector(".sample").getBoundingClientRect();
+      const sample = document.querySelector("#sampleCard article");
+      const actual = document.querySelector(selector);
+      const controls = [...sample.querySelectorAll(".controls button")];
+      const dialog = document.querySelector("#dialog");
+      const bounds = dialog.getBoundingClientRect();
+      return (innerWidth > 700 ? editor.right < preview.left && editor.top === preview.top && bounds.width === 742 :
+        editor.bottom < preview.top && editor.left === preview.left) &&
+        sample.textContent === actual.textContent && sample.inert &&
+        controls.length === 3 && controls.every(control => control.scrollWidth === control.clientWidth) &&
+        dialog.scrollWidth === dialog.clientWidth && bounds.left >= 0 && bounds.right <= innerWidth;
+    }, card), `live preview at ${width}px`);
   }
   await resize(320);
   assert.equal(await evaluate(() => document.querySelector('[name="id"]').readOnly), true);
@@ -849,19 +805,19 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), true);
   assert.equal(await evaluate(() => document.getElementById("icon-url").value), customIcon);
   await waitForIcon(preview, localIcon);
-  await waitForIcon("#connect-hero-icon", localIcon);
+  await waitForIcon("#sampleNav .brand-icon", localIcon);
   await click("#remove-icon-file");
   await waitForIcon(preview, customIcon);
   await click("#remove-icon-file");
   await waitForIcon(preview, loginIcon);
   await fill({ name: "已更新课程平台" });
-  assert.deepEqual(await evaluate(() => ["connect-title", "preview-name", "preview-filter-name"]
-    .map(id => document.getElementById(id).textContent)), Array(3).fill("已更新课程平台"));
+  assert.deepEqual(await evaluate(() => ["#sampleCard .identity", "#sampleNav"]
+    .map(selector => document.querySelector(selector).textContent)), Array(2).fill("已更新课程平台"));
   await click("#save-platform");
-  await waitFor(selector => document.querySelector(selector + " h3")?.textContent === "已更新课程平台", card);
+  await waitFor(selector => document.querySelector(selector + " .identity")?.textContent === "已更新课程平台", card);
   await waitForIcon(cardMark, loginIcon);
-  assert.equal(await evaluate(() => document.querySelectorAll('.source[data-platform="campus_lms"]').length), 1);
-  await waitFor(() => document.querySelector("#task-list .task-title")?.textContent === "图的遍历");
+  assert.equal(await evaluate(() => document.querySelectorAll('#cards [data-platform="campus_lms"]').length), 1);
+  await waitFor(() => document.querySelector("#task-list .name")?.textContent === "图的遍历");
 
   availableImages.delete(loginIcon);
   await evaluate(async () => {
@@ -874,13 +830,14 @@ test("the connection form registers a platform and its page adapter supplies das
   await page("Page.reload", { ignoreCache: true });
   await waitFor(mark => {
     const element = document.querySelector(mark);
-    return element && !element.querySelector("img") && getComputedStyle(element.querySelector(".icon")).display !== "none";
+    return element && !element.querySelector("img") && getComputedStyle(element.querySelector("span")).display !== "none";
   }, cardMark);
 
-  const builtIn = '.connections .source[data-platform="chaoxing"]';
-  await click(builtIn + " .source-avatar-link");
+  const builtIn = '#cards [data-platform="chaoxing"]';
+  await click("#mobileManage");
+  await click(builtIn + " .identity");
   await waitFor(() => document.getElementById("save-platform")?.disabled === false);
-  assert.equal(await evaluate(() => document.querySelector("#connect-title").textContent), "学习通");
+  assert.equal(await evaluate(() => document.querySelector("#sampleCard .identity").textContent), "学习通");
   assert.equal(await evaluate(() => document.querySelector("#task-rules").hidden), true);
   assert.equal(await evaluate(() => document.getElementById("entry-url").readOnly), true);
   assert.equal(await evaluate(() => document.getElementById("reset-platform").disabled), true);
@@ -889,9 +846,9 @@ test("the connection form registers a platform and its page adapter supplies das
   await chooseIconFile(localImage, "image/svg+xml");
   await waitForIcon(preview, localIcon);
   await click("#save-platform");
-  await waitForIcon(builtIn + " .source-mark", localIcon);
-  assert.equal(await evaluate(selector => document.querySelector(selector + " h3")?.textContent, builtIn), "我的学习通");
-  await waitFor(() => document.querySelector('.platform-option:has(input[value="chaoxing"])')?.textContent === "我的学习通");
+  await waitForIcon(builtIn + " .brand-icon", localIcon);
+  assert.equal(await evaluate(selector => document.querySelector(selector + " .identity")?.textContent, builtIn), "我的学习通");
+  await waitFor(() => document.querySelector('#platforms [data-platform="chaoxing"] .nav-name')?.textContent === "我的学习通");
 
   await evaluate(async () => {
     await chrome.storage.local.set({
@@ -906,13 +863,17 @@ test("the connection form registers a platform and its page adapter supplies das
     window.pendingPlatformRefresh = platform.refresh();
   });
   await waitFor(() => window.reader);
-  await click(card + " .source-disconnect");
-  await waitFor(selector => document.querySelector(selector + " .source-disconnect").disabled, card);
+  await click(card + " [data-act=disconnect]");
+  await click("#cancel");
+  assert.equal(await evaluate(() => document.querySelectorAll("#task-list tr").length), 1);
+  await click(card + " [data-act=disconnect]");
+  await click("#confirm");
+  await waitFor(selector => document.querySelector(selector + " [data-act=disconnect]").disabled, card);
   await evaluate(result => {
     window.latePlatformRefresh = window.campusPlatform.refresh();
     window.finishRead(result);
   }, reading.result.value);
-  await waitFor(selector => document.querySelector(selector + " .source-state").textContent === "未连接", card);
+  await waitFor(selector => document.querySelector(selector + " .meta").textContent === "未连接", card);
   assert.deepEqual(await evaluate(async () => [
     Boolean(await window.pendingPlatformRefresh), Boolean(await window.latePlatformRefresh)
   ]), [true, false]);
@@ -928,24 +889,26 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.equal(after["built-in-platform-profiles"].chaoxing.name, "我的学习通");
 
   await page("Page.reload");
-  await waitFor(selector => document.querySelector(selector + " .source-state")?.textContent === "未连接", card);
-  assert.equal(await evaluate(selector => document.querySelector(selector + " .source-refresh").disabled, card), true);
+  await waitFor(selector => document.querySelector(selector + " .meta")?.textContent === "未连接", card);
+  assert.equal(await evaluate(selector => document.querySelector(selector + " [data-act=refresh]").disabled, card), true);
   await evaluate(() => { window.acceptPermission = true; });
+  await click("#mobileManage");
   await click(connect);
+  await click("#confirm");
   await waitFor(url => window.openedSite === url, loginUrl);
-  assert.equal(await evaluate(selector => document.querySelector(selector + " .source-state").textContent, card), "等待同步");
+  assert.equal(await evaluate(selector => document.querySelector(selector + " .meta").textContent, card), "等待同步");
 
-  await click(builtIn + " .source-name-link");
+  await click(builtIn + " .identity");
   await waitFor(() => document.getElementById("reset-platform")?.disabled === false);
   await click("#reset-platform");
-  assert.equal(await evaluate(() => document.querySelector("#connect-title").textContent), "学习通");
+  assert.equal(await evaluate(() => document.querySelector("#sampleCard .identity").textContent), "学习通");
   assert.equal(await evaluate(() => document.querySelector("#platform-icon-preview img")), null);
   assert.equal(await evaluate(async () => {
     const profiles = (await chrome.storage.local.get("built-in-platform-profiles"))["built-in-platform-profiles"];
     return profiles.chaoxing.name;
   }), "我的学习通");
   await click("#save-platform");
-  await waitFor(selector => document.querySelector(selector + " h3")?.textContent === "学习通", builtIn);
+  await waitFor(selector => document.querySelector(selector + " .identity")?.textContent === "学习通", builtIn);
   assert.equal(await evaluate(async () => {
     const profiles = (await chrome.storage.local.get("built-in-platform-profiles"))["built-in-platform-profiles"];
     return profiles.chaoxing;
@@ -959,7 +922,7 @@ test("submitted Chaoxing course tasks are hidden and unresolved ones keep both m
       chrome.permissions.contains = async ({ origins }) => origins[0].endsWith(".chaoxing.com/*");
     }` });
   await navigate();
-  await waitFor(() => document.querySelector(".source"));
+  await waitFor(() => document.querySelector("#cards article"));
   await evaluate(async () => {
     const now = Date.now();
     const courseTask = (id, status, offset) => ({
@@ -985,24 +948,138 @@ test("submitted Chaoxing course tasks are hidden and unresolved ones keep both m
   const row = id => `[data-task-id="${id}"]`;
   const read = selector => evaluate(selector => document.querySelector(selector)?.textContent, selector);
   assert.equal(await read(row("submitted-classroom")), undefined);
-  assert.equal(await evaluate(() => document.getElementById("manual-completed").hidden), true);
-  assert.equal(await read("#pending-count"), "00");
-  assert.equal(await read("#overdue-count"), "00");
-  assert.equal(await read("#unknown-count"), "02");
+  assert.equal(await evaluate(() => document.getElementById("finished").hidden), true);
+  assert.equal(await read("#total"), "共 2 项任务 · 待办 0 项");
+  assert.equal(await read("[data-filter=overdue] span"), "0");
+  assert.equal(await read("[data-filter=unknown] span"), "2");
 
-  await click('#platform-options label:has(input[value="chaoxing"])');
+  await click('#platforms [data-platform="chaoxing"]');
   assert.equal(await read(row("submitted-classroom")), undefined);
   await resize(320);
   assert.equal(await evaluate(selector => {
-    const badge = document.querySelector(selector + " .badge");
+    const badge = document.querySelector(selector + " .status");
     return getComputedStyle(badge).display !== "none" && getComputedStyle(badge).visibility === "visible";
   }, row("manually-pending")), true);
-  assert.equal(await read(row("manually-pending") + " .badge"), "待确认");
+  assert.equal(await read(row("manually-pending") + " .status"), "待确认");
 
-  await click(row("manually-pending") + " .action-todo");
-  await waitFor(selector => document.querySelector(selector + " .badge")?.textContent === "待完成 · 手动", row("manually-pending"));
-  await click(row("manually-finished") + " .action-done");
+  await click(row("manually-pending") + " .status");
+  await click("[data-mark=todo]");
+  await waitFor(selector => document.querySelector(selector + " .status")?.textContent === "待完成 · 手动", row("manually-pending"));
+  await click(row("manually-finished") + " .status");
+  await click("[data-mark=done]");
   await waitFor(() => document.getElementById("manual-completed-label").textContent === "已手动完成 (1)");
-  assert.equal(await read("#manual-completed-list .task-title"), "manually-finished");
+  assert.equal(await read("#manual-completed-list [data-detail] span:first-child"), "manually-finished");
   assert.equal(await read(row("submitted-classroom")), undefined);
+});
+
+test("search, course, metrics and multi-sort survive sliding panels and keyboard navigation", { skip, timeout: 15000 }, async t => {
+  const { page, evaluate, waitFor, click, press, resize, navigate } = await openDashboard(t);
+  await resize(1440, 900);
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await navigate();
+  await waitFor(() => document.querySelector("#cards article"));
+  await evaluate(async () => {
+    const tasks = ["needs_action", "unknown", "needs_action", "submitted"].map((status, i) => ({
+      id: "item-" + i, title: ["作业 3", "作业 2", "作业 1", "已交"][i], status,
+      platform: "icourse163", course: i === 1 ? "英语" : "数学", kind: i ? "homework" : "peer_review",
+      dueAt: Date.now() + (i + 1) * 3600000, url: "https://www.icourse163.org/"
+    }));
+    await chrome.storage.local.set({ "tasks:icourse163:www.icourse163.org": { status: "ok", tasks } });
+  });
+  await page("Page.reload");
+  await waitFor(() => document.querySelectorAll("#task-list tr").length === 3);
+  const titles = () => evaluate(() => [...document.querySelectorAll("#task-list .name")].map(node => node.textContent));
+  const search = text => evaluate(text => {
+    const input = document.querySelector("#search");
+    input.value = text;
+    input.dispatchEvent(new Event("input"));
+  }, text);
+  await press("/", 191);
+  assert.equal(await evaluate(() => document.activeElement.id), "search");
+  await search("互评");
+  assert.deepEqual(await titles(), ["作业 3"]);
+  await click("#task-list .status");
+  assert.equal(await evaluate(() => document.querySelector("#dialog [data-mark]")), null);
+  await press("Escape", 27);
+  await search("mooc");
+  await click("#course");
+  await click('[data-course="数学"]');
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll(".tab span")].map(s => s.textContent)), ["2", "2", "0", "0"]);
+  await click("[data-filter=todo]");
+  await click("[data-sort=source]");
+  await click("[data-sort=title]");
+  assert.deepEqual(await titles(), ["作业 1", "作业 3"]);
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll("#task-list .status")].map(n => n.textContent)), ["待处理", "待互评"]);
+  assert.ok(await evaluate(() => document.querySelector("#task-list tr").getAnimations().some(a => a.effect.getTiming().duration === 230)));
+  await click("#manage");
+  assert.ok(await evaluate(() => {
+    const manager = document.getElementById("manager");
+    document.getElementById("search").focus();
+    return document.activeElement.id === "backToTasks" && document.getElementById("board").inert &&
+      !manager.inert && manager.getAnimations().some(a => a.effect.getTiming().duration === 380);
+  }));
+  await click("#backToTasks");
+  await click("#manage");
+  await press("Escape", 27);
+  await waitFor(() => getComputedStyle(document.querySelector("#manager")).visibility === "hidden");
+  assert.deepEqual(await evaluate(() => [
+    document.querySelector("#search").value, document.querySelector("#courseText").textContent,
+    document.querySelector(".tab[aria-pressed=true]").dataset.filter,
+    ...[...document.querySelectorAll("#columns small")].map(n => n.textContent)
+  ]), ["mooc", "数学", "todo", "2", "1"]);
+  await click("[data-sort=title]");
+  assert.deepEqual(await titles(), ["作业 3", "作业 1"]);
+  await click("[data-sort=title]");
+  assert.equal(await evaluate(() => document.querySelectorAll("#columns small").length), 0);
+  await resize(390);
+  await click("#menu");
+  assert.equal(await evaluate(() => document.getElementById("main").inert), true);
+  await press("Escape", 27);
+  assert.equal(await evaluate(() => document.activeElement.id), "menu");
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await click("#mobileManage");
+  assert.equal(await evaluate(() => document.querySelector("#manager").getAnimations().length), 0);
+  await click("#addPlatform");
+  await click("#cancel");
+  assert.ok(await evaluate(() => document.querySelector("#board").inert && !document.querySelector("#dialog").open));
+});
+
+test("refresh updates the existing row and keeps focus, partial reads preserve it", { skip, timeout: 15000 }, async t => {
+  const { page, evaluate, waitFor, click, navigate } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    if (chrome.permissions) {
+      chrome.permissions.contains = async ({ origins }) => origins[0].includes("icourse163");
+      chrome.tabs.create = async () => ({ id: 1 });
+      chrome.tabs.get = async () => ({ status: "complete", url: "https://www.icourse163.org/" });
+      chrome.tabs.remove = async () => {};
+      chrome.scripting.executeScript = async () => [{ result: await new Promise(resolve => window.finish = resolve) }];
+    }` });
+  await navigate();
+  await waitFor(() => document.querySelector("#cards article"));
+  const result = (title, courseId, attempts) => ({ status: "ok", courses: [{
+    course: { name: "课程", termId: 22, courseId }, term: { exams: [{ id: 123, name: title, usedTryCount: attempts }] }
+  }] });
+  const refresh = async data => {
+    await click("#refresh");
+    await waitFor(() => window.finish && document.querySelector("#syncAll").disabled);
+    await evaluate(data => { window.finish(data); delete window.finish; }, data);
+    await waitFor(() => !document.querySelector("#refresh").disabled);
+  };
+  await refresh(result("原任务", 1));
+  await evaluate(() => {
+    window.original = document.querySelector("#task-list tr");
+    document.querySelector("#refresh").click();
+    window.original.querySelector(".name").focus();
+  });
+  await waitFor(() => window.finish);
+  await evaluate(data => { window.finish(data); delete window.finish; }, result("<b>更新</b>", 2, 0));
+  await waitFor(() => document.querySelector("#task-list .status")?.textContent === "待完成");
+  assert.ok(await evaluate(() => {
+    const name = document.querySelector("#task-list .name");
+    return document.activeElement === name && window.original === name.closest("tr") &&
+      name.textContent === "<b>更新</b>" && !name.querySelector("b") && name.href.includes("-2?tid=22");
+  }));
+  await refresh({ status: "partial", message: "不完整" });
+  assert.ok(await evaluate(() => document.querySelector("#task-list tr") === window.original &&
+    document.querySelector('#cards [data-platform="icourse163"] .note').textContent.includes("显示旧数据")));
 });

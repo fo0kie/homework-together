@@ -1,156 +1,312 @@
 <!doctype html>
-<html lang="zh-CN" class="dashboard">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>课业待办</title>
-  <link rel="stylesheet" href="frontend/dashboard.css">
-  <script type="module" src="frontend/dashboard.js"></script>
-</head>
-<body>
-  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="icon-brand" viewBox="0 0 24 24">
-      <path d="M7 3h12a2 2 0 0 1 2 2v12M3 7h14v9l-5 5H5a2 2 0 0 1-2-2zM7 11h6m-6 4 2 2 3-3"/>
-    </symbol>
-    <symbol id="icon-refresh" viewBox="0 0 24 24">
-      <path d="M20 4v6h-6M20 10a8 8 0 1 0-.7 7"/>
-    </symbol>
-    <symbol id="icon-disconnect" viewBox="0 0 24 24">
-      <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m4-12 4 4-4 4m-5-4h9"/>
-    </symbol>
-    <symbol id="icon-external" viewBox="0 0 24 24">
-      <path d="M13 5h6v6m0-6-9 9M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>
-    </symbol>
-    <symbol id="icon-check" viewBox="0 0 24 24">
-      <path d="m5 12 4 4L19 6"/>
-    </symbol>
-    <symbol id="icon-cross" viewBox="0 0 24 24">
-      <path d="m6 6 12 12M18 6 6 18"/>
-    </symbol>
-    <symbol id="icon-chevron" viewBox="0 0 24 24">
-      <path d="m6 9 6 6 6-6"/>
-    </symbol>
-    <symbol id="icon-plus" viewBox="0 0 24 24">
-      <path d="M12 5v14M5 12h14"/>
-    </symbol>
-    <symbol id="icon-waves" viewBox="0 0 24 24">
-      <path d="M3 10c4-4 8-5 12-3 2 1 4 0 6-2v5c-2 2-4 3-6 2-4-2-8-1-12 3m0 4c4-3 8-4 12-2 2 1 4 0 6-2"/>
-    </symbol>
-    <symbol id="icon-book" viewBox="0 0 24 24">
-      <path d="M12 6c-3-2-6-3-9-2v14c3-1 6 0 9 2 3-2 6-3 9-2V4c-3-1-6 0-9 2zm0 0v14"/>
-    </symbol>
-    <symbol id="icon-bars" viewBox="0 0 24 24">
-      <path d="M4 6v11m5-9v12m6-12v12m5-14v11" stroke-width="2.8"/>
-    </symbol>
-  </svg>
-
-  <header class="topbar">
-    <div class="topbar-inner">
-      <span class="brand-mark">
-        <svg class="icon" aria-hidden="true"><use href="#icon-brand"/></svg>
-      </span>
-      <span>课业待办</span>
-    </div>
-  </header>
-
-  <main class="page">
-    <div class="overview">
-      <div>
-        <h1>我的待办</h1>
-        <p id="overview-caption" class="overview-caption" hidden>点击数字卡片可快速筛选</p>
-        <p id="summary" class="overview-caption" role="status">正在读取本地清单…</p>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>课业待办</title>
+    <link rel="stylesheet" href="frontend/dashboard.css">
+    <link rel="stylesheet" href="frontend/connect.css">
+    <script type="module" src="frontend/dashboard.js"></script>
+  </head>
+  <body>
+    <aside id="rail" aria-label="看板导航">
+      <div class="brand">
+        <i data-icon="logo"></i>
+        课业待办
+        <button id="closeNav" class="square" aria-label="收起导航"><i data-icon="x"></i></button>
       </div>
-      <div class="metrics" role="group" aria-label="待办概览">
-        <button type="button" class="metric metric-pending" data-metric="all" aria-pressed="true" aria-controls="task-board">
-          <span class="metric-label">待办</span><span class="metric-count" id="pending-count">—</span>
+      <nav id="views" aria-label="任务视图">
+        <button class="nav" data-view="all">
+          <i data-icon="list"></i>
+          <span class="nav-name">我的待办</span>
+          <span class="n"></span>
         </button>
-        <button type="button" class="metric metric-todo" data-metric="todo" aria-pressed="false" aria-controls="task-board">
-          <span class="metric-label">待完成</span><span class="metric-count" id="todo-count">—</span>
+        <button class="nav" data-view="today">
+          <i data-icon="calendar"></i>
+          <span class="nav-name">今日截止</span>
+          <span class="n"></span>
         </button>
-        <button type="button" class="metric metric-overdue" data-metric="overdue" aria-pressed="false" aria-controls="task-board">
-          <span class="metric-label">已逾期</span><span class="metric-count" id="overdue-count">—</span>
+        <button class="nav" data-view="done">
+          <i data-icon="check"></i>
+          <span class="nav-name">手动完成</span>
+          <span class="n"></span>
         </button>
-        <button type="button" class="metric metric-unknown" data-metric="unknown" aria-pressed="false" aria-controls="task-board">
-          <span class="metric-label">待确认</span><span class="metric-count" id="unknown-count">—</span>
+      </nav>
+      <div class="section">学习平台</div>
+      <nav id="platforms" aria-label="按平台筛选"><div id="thumb" hidden></div></nav>
+      <div class="rail-end">
+        <button class="nav" id="manage" aria-controls="manager" aria-pressed="false">
+          <i data-icon="sliders"></i>
+          平台管理
+        </button>
+        <div class="meta">
+          本地存储
+          <span id="version"></span>
+        </div>
+      </div>
+    </aside>
+    <div id="shade"></div>
+    <main id="main">
+      <div id="mobile" class="page">
+        <button class="square" id="menu" aria-label="打开导航" aria-expanded="false" aria-controls="rail"><i data-icon="menu"></i></button>
+        <div class="brand">
+          <i data-icon="logo"></i>
+          课业待办
+        </div>
+        <button class="square" id="mobileManage" aria-label="平台管理" aria-controls="manager" aria-pressed="false">
+          <i data-icon="sliders"></i>
         </button>
       </div>
-    </div>
-
-    <p id="notice" class="notice" role="alert" hidden></p>
-
-    <div class="workspace">
-      <section id="task-board" class="board panel" aria-labelledby="list-title">
-        <div class="board-header">
-          <h2 id="list-title">任务清单</h2>
-          <div class="filters">
-            <fieldset id="platform-filter" class="platform-filter" hidden>
-              <legend class="visually-hidden">按平台筛选</legend>
-              <div id="platform-options" class="platform-options">
-                <span id="platform-thumb" class="platform-thumb" aria-hidden="true"></span>
+      <div id="workspace">
+        <div id="board" class="pane">
+          <div class="page">
+            <header class="heading">
+              <div>
+                <h1 id="title">我的待办</h1>
+                <div class="date">
+                  <span id="date"></span>
+                  <button id="today"></button>
+                </div>
               </div>
-            </fieldset>
-            <div id="course-filter" class="course-picker">
-              <button id="course-trigger" type="button" class="course-trigger" aria-label="按课程筛选：全部课程" aria-haspopup="listbox" aria-expanded="false" aria-controls="course-menu" disabled>
-                <svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>
-                <span id="course-label" class="course-label">全部课程</span>
-                <svg class="icon course-chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
-              </button>
-              <button id="course-clear" type="button" class="course-clear" aria-label="清除课程筛选" title="清除课程筛选" hidden>
-                <svg class="icon" aria-hidden="true"><use href="#icon-cross"/></svg>
-              </button>
-              <div id="course-menu" class="course-menu" role="listbox" aria-label="按课程筛选" hidden></div>
-            </div>
+              <div class="tools">
+                <button class="meta" id="syncInfo" title="查看同步详情"></button>
+                <button class="btn primary" id="refresh">
+                  <i data-icon="sync"></i>
+                  <span>刷新全部</span>
+                </button>
+              </div>
+            </header>
+            <section aria-label="任务清单">
+              <div class="toolbar">
+                <div class="tabs" id="tabs" role="group" aria-label="按状态筛选">
+                  <button class="tab" data-filter="all">全部任务<span></span></button>
+                  <button class="tab" data-filter="todo">待完成<span></span></button>
+                  <button class="tab" data-filter="overdue">已逾期<span></span></button>
+                  <button class="tab" data-filter="unknown">待确认<span></span></button>
+                  <div id="ink"></div>
+                </div>
+                <div class="tools">
+                  <label class="search">
+                    <i data-icon="search"></i>
+                    <input type="search" placeholder="搜索任务" id="search" aria-label="搜索任务、课程、平台或类型" autocomplete="off">
+                    <kbd>/</kbd>
+                  </label>
+                  <div id="courseBox">
+                    <button class="picker" id="course" aria-haspopup="listbox" aria-expanded="false" aria-controls="courseMenu">
+                      <i data-icon="book"></i>
+                      <span id="courseText">全部课程</span>
+                      <i data-icon="down"></i>
+                    </button>
+                    <button id="clearCourse" class="square" aria-label="清除课程筛选" hidden><i data-icon="x"></i></button>
+                    <div id="courseMenu" role="listbox" aria-label="按课程筛选" hidden></div>
+                  </div>
+                  <button id="mobileSort" class="picker" aria-label="多列排序">
+                    <span id="sortText">排序</span>
+                    <i data-icon="sort"></i>
+                  </button>
+                </div>
+              </div>
+              <div id="banner" hidden>
+                <span id="filterText"></span>
+                <button id="clear" class="link">清除筛选</button>
+              </div>
+              <table id="table" aria-label="作业与测验">
+                <thead>
+                  <tr id="columns">
+                    <th scope="col"><button data-sort="title"></button></th>
+                    <th scope="col"><button data-sort="source"></button></th>
+                    <th scope="col"><button data-sort="deadline"></button></th>
+                    <th scope="col"><button data-sort="status"></button></th>
+                    <th aria-label="详情"></th>
+                  </tr>
+                </thead>
+                <tbody id="task-list"></tbody>
+              </table>
+              <div id="empty" hidden>
+                <i data-icon="list"></i>
+                <p id="emptyText"></p>
+                <button class="link" id="showAll">查看全部任务</button>
+              </div>
+              <details id="finished" hidden>
+                <summary id="manual-completed-label"></summary>
+                <div id="manual-completed-list"></div>
+              </details>
+              <footer class="countline">
+                <span id="total" role="status"></span>
+                <span>截止时间均为北京时间</span>
+              </footer>
+            </section>
           </div>
         </div>
-
-        <div id="filter-banner" class="filter-banner" hidden>
-          <span id="filter-label"></span>
-          <button id="clear-metric-filter" type="button">查看全部</button>
-        </div>
-        <p id="empty" class="empty" hidden></p>
-        <div id="table-wrap" class="table-wrap" hidden>
-          <table role="table" aria-labelledby="list-title">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col"><button type="button" class="sort-button" data-sort="title">任务</button></th>
-                <th scope="col"><button type="button" class="sort-button" data-sort="source">来源</button></th>
-                <th scope="col"><button type="button" class="sort-button" data-sort="deadline">截止时间</button></th>
-                <th scope="col"><button type="button" class="sort-button" data-sort="status">状态</button></th>
-              </tr>
-            </thead>
-            <tbody id="task-list" role="rowgroup"></tbody>
-          </table>
-        </div>
-        <div id="undo-toast" class="toast" hidden>
-          <span id="toast-text"></span>
-          <button id="toast-undo" type="button">撤销</button>
-        </div>
-        <span id="toast-announcement" class="visually-hidden" role="status"></span>
-        <details id="manual-completed" class="manual-completed" hidden>
-          <summary id="manual-completed-label">已手动完成 (0)</summary>
-          <ul id="manual-completed-list" class="manual-completed-list"></ul>
-        </details>
-      </section>
-
-      <section class="connections panel" aria-labelledby="connections-title">
-        <div class="connections-header">
-          <h2 id="connections-title">平台连接</h2>
-          <button id="refresh" type="button" class="primary" disabled>
-            <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
-            <span id="refresh-label">刷新全部</span>
-          </button>
-        </div>
-        <div id="sources" class="sources"></div>
-      </section>
+        <section id="manager" class="pane" aria-labelledby="managerTitle" inert>
+          <div class="page">
+            <header class="heading">
+              <div>
+                <h1 id="managerTitle">平台管理</h1>
+                <p id="managerNote" role="status"></p>
+              </div>
+              <div class="tools">
+                <button class="btn" id="backToTasks" aria-label="返回待办">
+                  <i data-icon="asc"></i>
+                  <span>返回待办</span>
+                </button>
+                <button class="btn primary" id="syncAll">
+                  <i data-icon="sync"></i>
+                  <span>刷新全部</span>
+                </button>
+              </div>
+            </header>
+            <div id="cards">
+              <button class="add" id="addPlatform">
+                <span>＋ 接入新平台</span>
+                <small>填写平台地址和任务读取规则</small>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <button id="jump" class="square" hidden aria-label="跳到底部"><i data-icon="desc"></i></button>
+    <dialog id="dialog" aria-labelledby="dialogTitle">
+      <div class="drawer-title">
+        <h2 id="dialogTitle"></h2>
+        <button class="square" id="closeDialog" aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden>
+      <span id="message"></span>
+      <button id="undo" hidden>撤销</button>
     </div>
-  </main>
-
-  <button id="page-jump" class="page-jump" type="button" aria-label="跳到底部" title="跳到底部">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path class="page-jump-bar" d="M6 20h12"/>
-      <path class="page-jump-down" d="M12 4v12m-5-5 5 5 5-5"/>
-      <path class="page-jump-up" d="M12 20V8m-5 5 5-5 5 5"/>
-    </svg>
-  </button>
-</body>
+    <template id="editor-template">
+      <form id="platform-form">
+        <div class="edit-grid">
+          <div id="appearance-fields">
+            <h3>名称与图标</h3>
+            <label>
+              显示名称
+              <input name="name" maxlength="60" required placeholder="例如 校园课程平台">
+            </label>
+            <div class="uploads">
+              <label class="btn">
+                上传本地图片
+                <input id="icon-file" name="iconFile" type="file" accept="image/*,.ico">
+              </label>
+              <button class="link" id="remove-icon-file" type="button" hidden>移除本地图标</button>
+            </div>
+            <label>
+              图标链接（选填）
+              <input id="icon-url" name="iconUrl" placeholder="https://…" type="url">
+            </label>
+            <small id="icon-file-message" role="status"></small>
+          </div>
+          <div class="sample">
+            <h3>看板效果预览</h3>
+            <div id="sampleCard"></div>
+            <div class="nav" id="sampleNav" aria-pressed="true"></div>
+          </div>
+        </div>
+        <h3>连接与权限</h3>
+        <div class="fields">
+          <label>
+            平台标识
+            <input
+              name="id"
+              required
+              maxlength="40"
+              pattern="[a-z][a-z0-9_]*"
+              placeholder="campus_lms"
+              title="小写字母开头，可含数字和下划线"
+            >
+          </label>
+          <label>
+            站点权限
+            <output id="site-permission"></output>
+          </label>
+          <label>
+            任务列表地址
+            <input id="entry-url" name="entryUrl" type="url" required placeholder="https://courses.example/tasks">
+          </label>
+          <label>
+            <span>官网登录地址<a id="connect-site" class="link" target="_blank" rel="noopener noreferrer" hidden>打开官网 ↗</a></span>
+            <input name="loginUrl" type="url" placeholder="留空使用任务列表地址">
+          </label>
+        </div>
+        <fieldset id="task-rules">
+          <h3>任务读取规则</h3>
+          <div class="fields">
+            <label>
+              任务条目
+              <input name="rows" data-selector required placeholder=".task-item">
+            </label>
+            <label>
+              任务标题
+              <input name="title" data-selector required placeholder=".task-title">
+            </label>
+            <label>
+              任务链接
+              <input name="link" data-selector required placeholder="a[href]">
+            </label>
+            <label>
+              任务类型
+              <select name="kind">
+                <option value="homework">作业</option>
+                <option value="quiz">测验</option>
+                <option value="exam">考试</option>
+                <option value="course_task">课程任务</option>
+              </select>
+            </label>
+          </div>
+          <details id="optional-rules">
+            <summary>可选读取规则</summary>
+            <div class="fields">
+              <label>
+                课程名称
+                <input name="course" data-selector placeholder=".course-name">
+              </label>
+              <label>
+                任务状态
+                <input name="status" data-selector placeholder=".task-status">
+              </label>
+              <label>
+                截止时间
+                <input name="deadline" data-selector placeholder="time[datetime]">
+              </label>
+              <label>
+                任务标识属性
+                <input name="taskIdAttribute" placeholder="data-task-id">
+              </label>
+              <label>
+                登录页标记
+                <input name="login" data-selector placeholder="form.login">
+              </label>
+              <label>
+                无任务提示
+                <input name="empty" data-selector placeholder=".empty-tasks">
+              </label>
+            </div>
+          </details>
+          <details id="guide">
+            <summary>选择器示例与适配器模板</summary>
+            <p class="note">
+              在任务网页上右键选择「检查」。例如用 .task-item 匹配每条任务，.task-title 匹配标题，a[href]
+              匹配同站链接。留空任务标识属性时使用任务链接。无任务提示应匹配官网明确显示没有任务的元素。
+            </p>
+            <details id="template-preview">
+              <summary>预览模板</summary>
+              <a class="link" href="backend/adapters/adapter-template.js" target="_blank" rel="noopener">在新标签页打开 ↗</a>
+              <pre></pre>
+            </details>
+          </details>
+        </fieldset>
+        <p id="connect-message" role="status"></p>
+        <div class="actions">
+          <button type="button" class="link" id="reset-platform" hidden>重置信息</button>
+          <button type="button" class="btn" id="cancel">取消</button>
+          <button type="submit" class="btn primary" id="save-platform">添加平台</button>
+        </div>
+      </form>
+    </template>
+  </body>
 </html>

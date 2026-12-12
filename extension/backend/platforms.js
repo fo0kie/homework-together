@@ -187,6 +187,7 @@ export async function createPlatforms(rainRegion, schoolId) {
       await navigator.locks.request(key, () => chrome.storage.local.remove(key));
       return true;
     },
+    courseTaskOrigins: adapter.courseTasks?.origins,
     requestCourseTaskAccess: adapter.courseTasks ? () => chrome.permissions.request(siteAccess(adapter.courseTasks)) : null,
     openSite: () => chrome.tabs.create({ url: adapter.loginUrl || adapter.entryUrl }),
     disconnect: () => disconnectPlatform(adapter.id),

@@ -1,220 +1,173 @@
 import {
-  createPlatforms, loadManualTaskStatuses, loadRainSettings, onPlatformDisconnected, rainRegions,
-  storeManualTaskStatus, storeRainSettings
+  createPlatforms, loadManualTaskStatuses, loadPlatformDetails, loadRainSettings, onPlatformDisconnected,
+  rainRegions, storeManualTaskStatus, storeRainSettings
 } from "../backend/platforms.js";
-import { applyManualTaskStatus, compareTaskRowsByColumns, deadlineTimestamp, isOverdue, isPending } from "../backend/task.js";
-import { formatDate, platformCardView } from "./platform-card.js";
-import { renderPlatformIcon } from "./platform-icon.js";
+import { compareTaskRowsByColumns } from "../backend/task.js";
+import { formatDate, platformCard, platformCardView } from "./platform-card.js";
+import { platformColor, platformIcon } from "./platform-icon.js";
+import { editPlatform } from "./connect.js";
+import { taskRows, taskDetails, todayLabel, paintRows } from "./task-list.js";
+import { $, make, icon, showDialog } from "./ui.js";
 
-const get = id => document.getElementById(id);
-const refresh = get("refresh");
-const refreshLabel = get("refresh-label");
-const summary = get("summary");
-const overviewCaption = get("overview-caption");
-const pendingCount = get("pending-count");
-const todoMetric = get("todo-count");
-const overdueMetric = get("overdue-count");
-const unconfirmedCount = get("unknown-count");
-const sourceList = get("sources");
-const platformFilter = get("platform-filter");
-const platformOptions = get("platform-options");
-const platformThumb = get("platform-thumb");
-const coursePicker = get("course-filter");
-const courseTrigger = get("course-trigger");
-const courseMenu = get("course-menu");
-const courseClear = get("course-clear");
-const metricButtons = [...document.querySelectorAll("[data-metric]")];
-const filterBanner = get("filter-banner");
-const taskList = get("task-list");
-const manualCompleted = get("manual-completed");
-const manualCompletedList = get("manual-completed-list");
-const toast = get("undo-toast");
-const toastUndo = get("toast-undo");
-const pageJump = get("page-jump");
-const pageScroller = document.scrollingElement;
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const sortButtons = [...document.querySelectorAll(".sort-button")];
-const notice = get("notice");
-const snapshots = new Map();
-const connected = new Map();
-const courseTasksEnabled = new Map();
-const refreshing = new Set();
-const disconnecting = new Set();
-const savingTaskStatuses = new Set();
-const beijingDay = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short" });
-const hourMs = 60 * 60 * 1000;
-const dayMs = 24 * hourMs;
-
-function relativeDeadline(deadline, overdue, now) {
-  if (deadline == null) return;
-  const remaining = deadline - now;
-  if (remaining < 0) {
-    if (!overdue) return;
-    const elapsed = -remaining;
-    const duration = elapsed >= dayMs ? `${Math.floor(elapsed / dayMs)} 天` :
-      `${Math.max(1, Math.floor(elapsed / hourMs))} 小时`;
-    return { text: `已逾期 ${duration}`, tone: "overdue" };
-  }
-  if (remaining <= dayMs) {
-    return { text: `今天 · 剩 ${Math.max(1, Math.ceil(remaining / hourMs))} 小时`, tone: "urgent" };
-  }
-  const days = Math.ceil(remaining / dayMs);
-  const text = beijingDay.format(deadline) === beijingDay.format(now + dayMs) ? "明天截止" : `${days} 天后`;
-  return { text, tone: days <= 3 ? "soon" : "later" };
-}
-const kindLabels = { homework: "作业", quiz: "测验", exam: "考试", peer_review: "互评", course_task: "课程任务" };
-const platformIcons = { chaoxing: "waves", icourse163: "book", yuketang: "bars" };
-const metricFilterLabels = {
-  todo: "仅显示待完成任务",
-  overdue: "仅显示已逾期任务",
-  unknown: "仅显示待确认任务"
-};
-const defaultTaskSort = new Map([["deadline", "ascending"]]);
+const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const narrow = matchMedia("(max-width: 1010px)");
+const states = new Map();
+const saving = new Set();
+const columns = { title: "任务名称", source: "来源平台", deadline: "截止时间", status: "任务状态" };
+const defaultSort = new Map([["deadline", "ascending"]]);
+const taskList = $("task-list");
+const dialog = $("dialog");
+let platforms = [];
+let manual;
 let region = "changjiang";
 let schoolIds = {};
-let platforms = [];
-let savingRainSettings = false;
-let taskSort;
-let manualTaskStatuses = new Map();
-let metricFilter = "all";
+let view = "all";
+let selectedPlatform = "";
 let selectedCourse = "";
-let undoTask = null;
-let undoTimer;
-let previousScrollTop = pageScroller.scrollTop;
-let platformThumbAnimation;
+let metric = "all";
+let taskSort;
+let rows = new Map();
+let undoTask;
+let toastTimer;
 
-function make(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text != null) node.textContent = text;
-  if (className) node.className = className;
-  return node;
+document.querySelectorAll("[data-icon]").forEach(node => node.replaceWith(icon(node.dataset.icon)));
+$("version").textContent = "v" + chrome.runtime.getManifest().version;
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  $("toast").hidden = true;
+  undoTask = null;
 }
 
-function makeIcon(name) {
-  const namespace = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(namespace, "svg");
-  icon.setAttribute("class", "icon");
-  icon.setAttribute("aria-hidden", "true");
-  const glyph = document.createElementNS(namespace, "use");
-  glyph.setAttribute("href", "#icon-" + name);
-  icon.append(glyph);
-  return icon;
+function notify(message) {
+  hideToast();
+  $("message").textContent = message;
+  $("undo").hidden = true;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(hideToast, 5000);
 }
 
-function notify(message = "") {
-  notice.textContent = message;
-  notice.hidden = !message;
+function findTask(id) {
+  return taskList.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
 }
 
-function updatePageJump(trackDirection = false) {
-  const { scrollTop, scrollHeight, clientHeight } = pageScroller;
-  const bottom = Math.max(0, scrollHeight - clientHeight);
-  const position = Math.min(bottom, Math.max(0, scrollTop));
-  if (bottom <= 1) {
-    delete pageJump.dataset.direction;
-  } else if (trackDirection && position !== previousScrollTop) {
-    const direction = position < previousScrollTop ? "up" : "down";
-    if (direction !== pageJump.dataset.direction) {
-      pageJump.dataset.direction = direction;
-      const label = direction === "up" ? "回到顶部" : "跳到底部";
-      pageJump.setAttribute("aria-label", label);
-      pageJump.title = label;
-    }
-  }
-  if (trackDirection || bottom <= 1) previousScrollTop = position;
-  const { direction } = pageJump.dataset;
-  const canJump = direction === "up" ? position > 1 : direction === "down" && position < bottom - 1;
-  pageJump.toggleAttribute("data-visible", canJump);
-}
-
-function jumpToPageEdge() {
-  if (!pageJump.hasAttribute("data-visible")) return;
-  window.scrollTo({
-    top: pageJump.dataset.direction === "up" ? 0 : pageScroller.scrollHeight,
-    behavior: reducedMotion.matches ? "instant" : "smooth"
-  });
-}
-
-async function loadPlatforms(platformId) {
-  platforms = await createPlatforms(region, schoolIds[region] || "");
-  const targets = platformId ? platforms.filter(platform => platform.id === platformId) : platforms;
-  await Promise.all(targets.map(async platform => {
-    const state = await platform.loadState();
-    snapshots.set(platform.id, state.snapshot);
-    connected.set(platform.id, state.connected);
-    courseTasksEnabled.set(platform.id, state.courseTasksEnabled);
-  }));
-}
-
-function platformBusy(platform) {
-  return refreshing.has(platform.id) || disconnecting.has(platform.id) || (platform.id === "yuketang" && savingRainSettings);
-}
-
-function canRefresh(platform) {
-  return connected.get(platform.id) && !platformBusy(platform);
-}
-
-async function saveRainSettings(nextRegion, nextSchoolIds) {
-  if (savingRainSettings || refreshing.has("yuketang")) return;
-  savingRainSettings = true;
-  render();
+async function markTask(task, status, undo = false) {
+  const current = rows.get(task.id)?.task;
+  if (current?.status !== "unknown" || saving.has(task.id)) return;
+  const previous = manual.get(task.id) ?? null;
+  const tr = findTask(task.id);
+  const next = tr?.nextElementSibling || tr?.previousElementSibling;
+  saving.add(task.id);
   try {
-    await storeRainSettings(nextRegion, nextSchoolIds);
-    region = nextRegion;
-    schoolIds = nextSchoolIds;
-    await loadPlatforms("yuketang");
+    if (!await storeManualTaskStatus(task, status)) return;
+    if (status === null) manual.delete(task.id);
+    else manual.set(task.id, status);
   } catch {
-    notify("无法更新雨课堂设置，请再试一次。");
+    notify("无法保存任务状态，请重试。");
+    return;
   } finally {
-    savingRainSettings = false;
-    render();
+    saving.delete(task.id);
   }
+  dialog.close();
+  renderTasks();
+  const focus = () => (findTask(task.id)?.querySelector(".name") ||
+    (next?.isConnected && next.querySelector(".name")) || $("search")).focus({ preventScroll: true });
+  if (undo) {
+    notify("已撤销");
+    focus();
+    return;
+  }
+  hideToast();
+  undoTask = { task, previous };
+  $("message").textContent = status === "done" ? `已将「${task.title}」设为完成` :
+    status === "todo" ? "已标记为待完成" : "已恢复为待确认";
+  $("undo").hidden = $("toast").hidden = false;
+  $("undo").focus({ preventScroll: true });
+  toastTimer = setTimeout(() => {
+    if (document.activeElement === $("undo")) focus();
+    hideToast();
+  }, 5000);
 }
 
-function positionPlatformThumb(animate = false) {
-  const option = platformOptions.querySelector("input:checked")?.closest("label");
-  if (!option) return;
-  const target = {
-    width: `${option.offsetWidth}px`,
-    height: `${option.offsetHeight}px`,
-    transform: `translate(${option.offsetLeft}px, ${option.offsetTop}px)`
-  };
-  const { style } = platformThumb;
-  if (style.width === target.width && style.height === target.height && style.transform === target.transform) return;
-
-  const moving = platformThumbAnimation?.playState === "running";
-  let start;
-  if (!reducedMotion.matches && (animate || moving)) {
-    // Sample the rendered frame while the previous animation is still in effect.
-    const { width, height, transform } = getComputedStyle(platformThumb);
-    start = { width, height, transform };
-  }
-  platformThumbAnimation?.cancel();
-  Object.assign(style, target);
-  platformThumbAnimation = start && platformThumb.animate([start, target], {
-    duration: 240,
-    easing: "cubic-bezier(.2, .7, .3, 1)"
-  });
+function showDetails(row) {
+  taskDetails(row, markTask);
+  dialog.dataset.task = row.task.id;
 }
 
-function renderPlatformFilter() {
-  const options = [{ id: "", name: "全部" }, ...platforms];
-  platformOptions.replaceChildren(platformThumb, ...options.map(({ id, name }) => {
-    const option = make("label", null, "platform-option");
-    const radio = make("input", null, "visually-hidden");
-    radio.type = "radio";
-    radio.name = "platform";
-    radio.value = id;
-    radio.checked = id === "";
-    option.append(radio, make("span", name));
-    return option;
+$("undo").onclick = () => {
+  if (undoTask) markTask(undoTask.task, undoTask.previous, true);
+};
+taskList.onclick = event => {
+  if (event.target.closest("a")) return;
+  const row = rows.get(event.target.closest("tr")?.dataset.taskId);
+  if (!row) return;
+  const action = event.target.closest("[data-quick]")?.dataset.quick;
+  if (action) markTask(row.task, action === "restore" ? null : action);
+  else showDetails(row);
+};
+
+function renderFinished(done) {
+  const finished = $("finished");
+  finished.hidden = view !== "all" || !done.length;
+  if (finished.hidden) finished.open = false;
+  $("manual-completed-label").textContent = `已手动完成 (${done.length})`;
+  const list = $("manual-completed-list");
+  const active = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+  list.replaceChildren(...done.map(row => {
+    const item = make("div", null, "finished-row");
+    const details = make("button");
+    details.dataset.detail = row.task.id;
+    details.append(make("span", row.title), make("span", row.task.course + " · " + row.source, "sub"));
+    details.onclick = () => showDetails(row);
+    const restore = make("button", "恢复为待办", "link");
+    restore.dataset.restore = row.task.id;
+    restore.setAttribute("aria-label", `恢复「${row.title}」为待办`);
+    restore.onclick = () => markTask(row.task, null);
+    item.append(details, restore);
+    return item;
   }));
-  platformFilter.hidden = false;
-  positionPlatformThumb();
-  const observer = new ResizeObserver(() => positionPlatformThumb());
-  observer.observe(platformOptions);
-  for (const option of platformOptions.querySelectorAll("label")) observer.observe(option);
+  if (active) {
+    const key = active.detail ? "detail" : "restore";
+    list.querySelector(`[data-${key}="${CSS.escape(active[key])}"]`)?.focus({ preventScroll: true });
+  }
 }
+
+function positionInk() {
+  const active = $("tabs").querySelector("[aria-pressed=true]");
+  if (!active || $("tabs").hidden) return;
+  $("ink").style.width = active.offsetWidth + "px";
+  $("ink").style.transform = "translateX(" + active.offsetLeft + "px)";
+}
+
+function positionThumb() {
+  const selected = $("platforms").querySelector("[aria-pressed=true]");
+  $("thumb").hidden = !selected;
+  if (!selected) return;
+  $("thumb").style.height = selected.offsetHeight + "px";
+  $("thumb").style.transform = "translateY(" + selected.offsetTop + "px)";
+}
+
+function renderNavigation(pending, done, now) {
+  const today = pending.filter(row => row.today).length;
+  const counts = { all: pending.length, done: done.length, today };
+  for (const button of $("rail").querySelectorAll("[data-view], [data-platform]")) {
+    const { platform, view: key } = button.dataset;
+    const active = selectedPlatform ? platform === selectedPlatform : key === view;
+    button.setAttribute("aria-pressed", !$("board").inert && active);
+    if (active) $("title").textContent = button.querySelector(".nav-name").textContent;
+    button.querySelector(".n").textContent = platform ?
+      pending.filter(row => row.task.platform === platform).length : counts[key];
+  }
+  positionThumb();
+  $("date").textContent = todayLabel(now);
+  if (view === "today") $("today").textContent = "查看全部待办";
+  else $("today").replaceChildren("今天有 ", make("b", today), " 项任务截止");
+  $("tabs").hidden = view === "done";
+}
+
+const courseTrigger = $("course");
+const courseMenu = $("courseMenu");
+const courseClear = $("clearCourse");
 
 function setCourseMenuOpen(open, focusOption) {
   courseMenu.hidden = !open;
@@ -223,7 +176,7 @@ function setCourseMenuOpen(open, focusOption) {
 }
 
 function focusCourseFilter() {
-  (courseTrigger.disabled ? platformOptions.querySelector("input:checked") : courseTrigger)?.focus();
+  (courseTrigger.disabled ? $("search") : courseTrigger)?.focus();
 }
 
 function renderCourseFilter(tasks) {
@@ -236,11 +189,10 @@ function renderCourseFilter(tasks) {
   }
   if (!courses.has(selectedCourse)) selectedCourse = "";
   const label = selectedCourse || "全部课程";
-  get("course-label").textContent = label;
+  $("courseText").textContent = label;
   courseTrigger.setAttribute("aria-label", `按课程筛选：${label}`);
   courseTrigger.disabled = courses.size === 0;
   courseClear.hidden = !selectedCourse;
-  coursePicker.classList.toggle("is-selected", Boolean(selectedCourse));
 
   const focusedOption = courseMenu.contains(document.activeElement) ? document.activeElement.dataset.course : undefined;
   const all = { count: tasks.length, platforms: [] };
@@ -255,13 +207,13 @@ function renderCourseFilter(tasks) {
     const dots = make("span", null, "course-dots");
     dots.setAttribute("aria-hidden", "true");
     for (const id of platforms) {
-      const dot = make("span", null, "course-dot");
-      dot.dataset.platform = id;
+      const dot = make("i", null, "course-dot");
+      dot.style.background = platformColor(id);
       dots.append(dot);
     }
-    const check = makeIcon("check");
+    const check = icon("check");
     check.classList.add("course-check");
-    const countBadge = make("span", count, "course-count");
+    const countBadge = make("small", count, "course-count");
     countBadge.setAttribute("aria-label", `${count} 项`);
     option.append(dots, make("span", name || "全部课程", "course-option-name"), countBadge, check);
     return option;
@@ -274,477 +226,6 @@ function renderCourseFilter(tasks) {
     setCourseMenuOpen(true, option);
   }
 }
-
-async function openPlatform(platform) {
-  try {
-    if (!connected.get(platform.id)) {
-      const granted = await platform.requestAccess();
-      if (!granted) return;
-      await loadPlatforms(platform.id);
-      render();
-    }
-    await platform.openSite();
-  } catch {
-    notify(platform.name + "连接失败。请从 Chrome 扩展管理中检查站点权限。");
-  }
-}
-
-function clearPlatformSession(id) {
-  const taskIds = new Set((snapshots.get(id)?.tasks ?? []).map(task => task.id));
-  for (const taskId of manualTaskStatuses.keys()) {
-    if (taskId.startsWith(id + ":") || taskIds.has(taskId)) manualTaskStatuses.delete(taskId);
-  }
-  if (undoTask?.platform === id) hideUndo();
-  snapshots.delete(id);
-  connected.set(id, false);
-  courseTasksEnabled.set(id, false);
-}
-
-async function disconnectPlatform(platform, button) {
-  const restoreFocus = button === document.activeElement;
-  disconnecting.add(platform.id);
-  render();
-  try {
-    await platform.disconnect();
-    clearPlatformSession(platform.id);
-    notify(`已断开${platform.name}，并清除它在扩展中的任务数据。`);
-  } catch {
-    notify(`无法断开${platform.name}，请稍后重试。`);
-  } finally {
-    disconnecting.delete(platform.id);
-    render();
-    if (restoreFocus) {
-      sourceList.querySelector(`[data-platform="${CSS.escape(platform.id)}"] .source-open`)?.focus({ preventScroll: true });
-    }
-  }
-}
-
-async function enableCourseTasks(platform) {
-  try {
-    if (!await platform.requestCourseTaskAccess()) return;
-    courseTasksEnabled.set(platform.id, true);
-    await refreshPlatforms([platform]);
-  } catch {
-    notify("无法启用学习通课程任务，请检查扩展的站点权限。");
-  }
-}
-
-function renderSources() {
-  const schoolSettingsOpen = sourceList.querySelector(".school-settings")?.open ?? false;
-  sourceList.replaceChildren(...platforms.map(platform => {
-    const isRefreshing = refreshing.has(platform.id);
-    const view = platformCardView({
-      connected: connected.get(platform.id), snapshot: snapshots.get(platform.id), refreshing: isRefreshing
-    });
-    const card = make("article", null, "source");
-    card.dataset.platform = platform.id;
-    card.classList.toggle("source-warning", Boolean(view.warning || view.courseTasksWarning));
-    const heading = make("div", null, "source-heading");
-    const detailsUrl = "connect.html?edit=" + encodeURIComponent(platform.id);
-    const mark = make("a", null, "source-mark source-avatar-link");
-    mark.href = detailsUrl;
-    mark.setAttribute("aria-label", `编辑${platform.name}的平台详情`);
-    mark.append(makeIcon(platformIcons[platform.id] || "book"));
-    renderPlatformIcon(mark, platform.configured ? platform : { iconUrl: platform.iconUrl, iconDataUrl: platform.iconDataUrl });
-    const info = make("div", null, "source-info");
-    const title = make("h3");
-    const nameLink = make("a", platform.name, "source-name-link");
-    nameLink.href = detailsUrl;
-    title.append(nameLink);
-    info.append(title, make("span", view.statusLabel, "source-state " + view.status));
-    heading.append(mark, info);
-    card.append(heading);
-
-    if (view.detail) info.append(make("p", view.detail));
-    if (view.warning) card.append(make("p", view.warning, "source-alert"));
-    if (view.courseTasksWarning) card.append(make("p", view.courseTasksWarning, "source-alert"));
-
-    if (connected.get(platform.id) && platform.requestCourseTaskAccess && !courseTasksEnabled.get(platform.id)) {
-      const enable = make("button", "启用课程任务", "source-task-access");
-      enable.type = "button";
-      enable.disabled = platformBusy(platform);
-      enable.addEventListener("click", () => enableCourseTasks(platform));
-      card.append(enable);
-    }
-
-    const controls = make("div", null, "source-controls");
-    const label = view.siteLabel;
-    const button = make("button", null, "source-open");
-    button.append(makeIcon("external"), label);
-    button.type = "button";
-    button.disabled = platformBusy(platform);
-    button.setAttribute("aria-label", label + platform.name);
-    button.addEventListener("click", () => openPlatform(platform));
-    controls.append(button);
-
-    const refreshButton = make("button", null, "source-refresh");
-    refreshButton.append(makeIcon("refresh"), isRefreshing ? "刷新中…" : "刷新状态");
-    refreshButton.type = "button";
-    refreshButton.disabled = !canRefresh(platform);
-    refreshButton.setAttribute("aria-label", "刷新" + platform.name + "状态");
-    refreshButton.addEventListener("click", () => refreshPlatforms([platform]));
-    controls.append(refreshButton);
-
-    const disconnectButton = make("button", null, "source-disconnect");
-    disconnectButton.append(makeIcon("disconnect"), disconnecting.has(platform.id) ? "断开中…" : "断开连接");
-    disconnectButton.type = "button";
-    disconnectButton.disabled = platformBusy(platform);
-    disconnectButton.setAttribute("aria-label", `断开${platform.name}的扩展连接`);
-    disconnectButton.title = "清除此平台在扩展中的任务数据";
-    disconnectButton.addEventListener("click", () => disconnectPlatform(platform, disconnectButton));
-    controls.append(disconnectButton);
-
-    if (platform.id === "yuketang") {
-      const settings = make("div", null, "rain-settings");
-      const selector = make("select");
-      selector.setAttribute("aria-label", "雨课堂版本");
-      for (const [id, item] of Object.entries(rainRegions)) selector.add(new Option(item.name, id));
-      selector.value = region;
-      selector.disabled = platformBusy(platform);
-      selector.addEventListener("change", () => saveRainSettings(selector.value, schoolIds));
-
-      const school = make("details", null, "school-settings");
-      school.open = schoolSettingsOpen;
-      school.append(make("summary", "学校 ID"));
-      const input = make("input");
-      input.inputMode = "numeric";
-      input.pattern = "[0-9]*";
-      input.placeholder = "选填";
-      input.value = schoolIds[region] || "";
-      input.setAttribute("aria-label", "雨课堂学校 ID");
-      input.disabled = platformBusy(platform);
-      input.addEventListener("change", () => {
-        const value = input.value.trim();
-        if (value && !/^[1-9]\d*$/.test(value)) {
-          input.value = schoolIds[region] || "";
-          notify("学校 ID 应填写正整数。");
-          return;
-        }
-        return saveRainSettings(region, { ...schoolIds, [region]: value });
-      });
-      school.append(input, make("p", "官网课程链接中的 university_id，读取失败时可填写。"));
-      settings.append(selector, school);
-      card.append(settings);
-    }
-    card.append(controls);
-    return card;
-  }));
-  const placeholder = make("a", null, "source source-placeholder");
-  placeholder.href = "connect.html";
-  const mark = make("span", null, "source-mark");
-  mark.append(makeIcon("plus"));
-  const info = make("div", null, "source-info");
-  info.append(make("h3", "接入新平台"), make("p", "填写平台地址和任务读取规则"));
-  placeholder.append(mark, info);
-  sourceList.append(placeholder);
-}
-
-function renderSortButtons(sortColumns) {
-  const orderedColumns = [...sortColumns.keys()];
-  for (const button of sortButtons) {
-    const column = button.dataset.sort;
-    const direction = sortColumns.get(column);
-    const priority = orderedColumns.indexOf(column) + 1;
-    const header = button.closest("th");
-
-    if (priority === 1) header.setAttribute("aria-sort", direction);
-    else header.removeAttribute("aria-sort");
-
-    if (direction) button.dataset.sortDirection = direction;
-    else delete button.dataset.sortDirection;
-    if (priority && orderedColumns.length > 1) button.dataset.sortPriority = priority;
-    else delete button.dataset.sortPriority;
-
-    const action = direction === "ascending" ? "切换为降序" :
-      direction === "descending" ? "取消排序" : "加入升序排序";
-    const status = direction ? "，第 " + priority + " 排序项，" +
-      (direction === "ascending" ? "升序" : "降序") : "";
-    button.title = action;
-    button.setAttribute("aria-label", button.textContent + status + "。" + action);
-  }
-}
-
-function focusTask(id, fallback) {
-  const link = id && taskList.querySelector(`[data-task-id="${CSS.escape(id)}"] .task-title`);
-  (link || fallback || platformOptions.querySelector("input:checked"))?.focus({ preventScroll: true });
-}
-
-function hideUndo() {
-  clearTimeout(undoTimer);
-  undoTask = null;
-  toast.hidden = true;
-  get("toast-announcement").textContent = "";
-}
-
-function showUndo(task, focusId) {
-  clearTimeout(undoTimer);
-  undoTask = task;
-  const message = `已将「${task.title}」设为完成`;
-  get("toast-text").textContent = message;
-  toast.hidden = false;
-  get("toast-announcement").textContent = `${message}，5 秒内可撤销。`;
-  undoTimer = setTimeout(() => {
-    const hadFocus = document.activeElement === toastUndo;
-    hideUndo();
-    if (hadFocus) focusTask(focusId, manualCompleted.hidden ? null : get("manual-completed-label"));
-  }, 5000);
-}
-
-async function markTask(task, status, button, fromKeyboard = false) {
-  if (savingTaskStatuses.has(task.id)) return;
-  savingTaskStatuses.add(task.id);
-  const row = button.closest("tr");
-  const nextRow = row?.nextElementSibling ?? row?.previousElementSibling;
-  const focusId = status === "done" ? nextRow?.dataset.taskId : task.id;
-  try {
-    if (!await storeManualTaskStatus(task, status)) return;
-    if (status === null) manualTaskStatuses.delete(task.id);
-    else manualTaskStatuses.set(task.id, status);
-  } catch {
-    notify("无法保存任务状态，请重试。");
-    return;
-  } finally {
-    savingTaskStatuses.delete(task.id);
-  }
-  const restoreFocus = button === document.activeElement;
-  if (status === "done") showUndo(task, focusId);
-  else if (status === null && undoTask?.id === task.id) hideUndo();
-  renderTasks();
-  if (restoreFocus && fromKeyboard) {
-    if (status === "done") {
-      toastUndo.focus({ preventScroll: true });
-      return;
-    }
-    const fallback = status === null && !manualCompleted.hidden ? get("manual-completed-label") : null;
-    focusTask(focusId, fallback);
-  }
-}
-
-function renderTaskStatus(task, badge, manualTodo) {
-  if (task.status !== "unknown" && !manualTodo) return badge;
-  const control = make("div", null, "task-status-control");
-  control.classList.toggle("course-task-status", task.platform === "chaoxing" && task.kind === "course_task");
-  const actions = make("div", null, "task-status-actions");
-  actions.setAttribute("role", "group");
-  actions.setAttribute("aria-label", "确认「" + task.title + "」的完成状态");
-  const choices = [["done", "check", "设为完成"]];
-  if (task.status === "unknown") choices.push(["todo", "cross", "设为未完成"]);
-  for (const [status, icon, label] of choices) {
-    const button = make("button", null, "task-status-action");
-    button.type = "button";
-    button.classList.add("action-" + status);
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.append(makeIcon(icon));
-    button.addEventListener("click", event => markTask(task, status, button, event.detail === 0));
-    actions.append(button);
-  }
-  control.append(badge, actions);
-  return control;
-}
-
-function makeTaskLink(task, url) {
-  const link = make("a", task.title, "task-title");
-  link.href = url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  return link;
-}
-
-function renderManualCompleted(tasks, sources) {
-  manualCompleted.hidden = tasks.length === 0;
-  if (manualCompleted.hidden) manualCompleted.open = false;
-  get("manual-completed-label").textContent = `已手动完成 (${tasks.length})`;
-  manualCompletedList.replaceChildren(...tasks.map(task => {
-    const item = make("li");
-    const source = sources.get(task.platform);
-    const info = make("div");
-    info.append(makeTaskLink(task, source?.taskPage(task) ?? task.url),
-      make("span", `${task.course} · ${source?.name ?? task.platform}`, "course-name"));
-    const button = make("button", "恢复为待办", "restore-task");
-    button.type = "button";
-    button.setAttribute("aria-label", `恢复「${task.title}」为待办`);
-    button.addEventListener("click", event => markTask(task, null, button, event.detail === 0));
-    item.append(info, button);
-    return item;
-  }));
-}
-
-function renderTasks() {
-  const now = Date.now();
-  const activeTasks = [];
-  const manuallyCompleted = [];
-  const count = { todo: 0, overdue: 0, unknown: 0 };
-  for (const platform of platforms) {
-    for (const task of snapshots.get(platform.id)?.tasks ?? []) {
-      const resolved = applyManualTaskStatus(task, manualTaskStatuses.get(task.id));
-      if (resolved !== task && resolved.status === "done") manuallyCompleted.push(task);
-      if (!isPending(resolved)) continue;
-      const metric = resolved.status === "unknown" ? "unknown" : isOverdue(resolved, now) ? "overdue" : "todo";
-      count[metric]++;
-      activeTasks.push({ task: resolved, manualTodo: resolved !== task && resolved.status === "todo", metric });
-    }
-  }
-  const pendingTotal = count.todo + count.overdue;
-  pendingCount.textContent = String(pendingTotal).padStart(2, "0");
-  todoMetric.textContent = String(count.todo).padStart(2, "0");
-  overdueMetric.textContent = String(count.overdue).padStart(2, "0");
-  unconfirmedCount.textContent = String(count.unknown).padStart(2, "0");
-
-  const counters = [pendingTotal + " 项待办"];
-  if (count.todo) counters.push(count.todo + " 项待完成");
-  if (count.overdue) counters.push(count.overdue + " 项已逾期");
-  if (count.unknown) counters.push(count.unknown + " 项待确认");
-  const hasSuccess = [...snapshots.values()].some(item => item?.lastSuccessAt);
-  const hasConnected = [...connected.values()].some(Boolean);
-  const busy = refreshing.size > 0;
-  const hasProblems = platforms.some(platform => connected.get(platform.id) &&
-    snapshots.get(platform.id)?.status !== "ok");
-
-  overviewCaption.hidden = activeTasks.length === 0;
-  summary.classList.toggle("visually-hidden", activeTasks.length > 0);
-  summary.textContent = activeTasks.length
-    ? counters.join(" · ")
-    : !hasConnected ? "连接学习平台，汇总你的任务。" :
-      hasProblems || busy ? "请查看平台同步状态。" : "已同步的平台没有待办";
-
-  const selectedPlatform = platformOptions.querySelector("input:checked")?.value;
-  const matchesPlatform = task => !selectedPlatform || task.platform === selectedPlatform;
-  const fromSelectedPlatform = activeTasks.filter(({ task }) => matchesPlatform(task));
-  renderCourseFilter(fromSelectedPlatform.map(({ task }) => task));
-  for (const button of metricButtons) button.setAttribute("aria-pressed", String(button.dataset.metric === metricFilter));
-  filterBanner.hidden = metricFilter === "all";
-  filterBanner.dataset.filter = metricFilter;
-  get("filter-label").textContent = metricFilterLabels[metricFilter] ?? "";
-  const filtered = fromSelectedPlatform.filter(({ task, metric }) =>
-    (!selectedCourse || task.course === selectedCourse) && (metricFilter === "all" || metric === metricFilter));
-
-  const sources = new Map(platforms.map(platform => [platform.id, platform]));
-  const rows = filtered.map(({ task, manualTodo }) => {
-    const source = sources.get(task.platform);
-    const overdue = isOverdue(task, now);
-    const status = task.status === "unknown" ? "待确认" :
-      task.status === "needs_action" ? (task.kind === "peer_review" ? "待互评" : "待处理") :
-      overdue ? "已逾期" : manualTodo ? "待完成 · 手动" : "待完成";
-    return {
-      task, manualTodo, overdue, status,
-      title: task.title,
-      source: source?.name,
-      url: source?.taskPage(task) ?? task.url,
-      deadline: deadlineTimestamp(task, snapshots.get(task.platform)?.lastSuccessAt)
-    };
-  });
-  const sortColumns = taskSort ?? defaultTaskSort;
-  if (sortColumns.size) rows.sort((a, b) => compareTaskRowsByColumns(a, b, sortColumns));
-  renderSortButtons(sortColumns);
-
-  taskList.replaceChildren(...rows.map(({ task, manualTodo, overdue, status, source, deadline, url }) => {
-    const row = make("tr");
-    row.dataset.taskId = task.id;
-    row.setAttribute("role", "row");
-    const titleCell = make("td");
-    titleCell.append(makeTaskLink(task, url), make("span", task.course + " · " + (kindLabels[task.kind] || "任务"), "course-name"));
-
-    let time = overdue ? "已截止" : "未提供";
-    if (deadline != null) {
-      const date = formatDate(deadline);
-      time = task.dueAt == null ? "约 " + date : date;
-    }
-    const timeCell = make("td");
-    if (task.dueAt == null && task.deadlineText) timeCell.title = task.deadlineText;
-    const deadlineDisplay = make("div", null, "deadline-cell");
-    deadlineDisplay.append(make("span", time, overdue ? "deadline-date overdue-date" : "deadline-date"));
-    const relative = relativeDeadline(deadline, overdue, now);
-    if (relative) {
-      deadlineDisplay.append(make("span", relative.text, "deadline-relative " + relative.tone));
-      if (relative.tone === "urgent") row.classList.add("row-urgent");
-    }
-    timeCell.append(deadlineDisplay);
-    const badge = make("span", status, "badge " + (overdue ? "overdue" : manualTodo ? "manual-todo" : task.status));
-    const stateCell = make("td");
-    stateCell.append(renderTaskStatus(task, badge, manualTodo));
-    const sourceCell = make("td");
-    const sourceLabel = make("span", source, "task-source");
-    sourceLabel.dataset.platform = task.platform;
-    sourceCell.append(sourceLabel);
-    for (const cell of [titleCell, sourceCell, timeCell, stateCell]) cell.setAttribute("role", "cell");
-    row.append(titleCell, sourceCell, timeCell, stateCell);
-    return row;
-  }));
-  const empty = get("empty");
-  get("table-wrap").hidden = !filtered.length;
-  empty.hidden = Boolean(filtered.length);
-  if (!filtered.length && selectedPlatform && connected.get(selectedPlatform) === false) {
-    empty.textContent = "未连接，可在右侧进行连接";
-  } else if (!filtered.length) {
-    empty.textContent = activeTasks.length || metricFilter !== "all" ? "当前筛选条件下没有任务。" : !hasConnected ? "连接任一平台即可开始。" :
-      hasProblems || busy ? "暂无可确认的待办，请查看平台同步状态。" :
-      hasSuccess ? "已同步的平台没有待办。" : "登录完成后，点击刷新全部。";
-  }
-  renderManualCompleted(manuallyCompleted.filter(matchesPlatform), sources);
-}
-
-function render() {
-  refresh.disabled = !platforms.some(canRefresh);
-  refreshLabel.textContent = refresh.disabled && refreshing.size > 0 ? "正在刷新…" : "刷新全部";
-  renderSources();
-  renderTasks();
-}
-
-async function refreshPlatforms(candidates) {
-  const targets = candidates.filter(canRefresh);
-  if (!targets.length) return;
-  notify();
-  for (const platform of targets) refreshing.add(platform.id);
-  render();
-  await Promise.all(targets.map(async platform => {
-    try {
-      const snapshot = await platform.refresh();
-      if (snapshot) snapshots.set(platform.id, snapshot);
-      else clearPlatformSession(platform.id);
-    } catch {
-      snapshots.set(platform.id, {
-        ...snapshots.get(platform.id),
-        status: "error",
-        message: "无法保存同步结果，请再试一次。"
-      });
-    } finally {
-      refreshing.delete(platform.id);
-      render();
-    }
-  }));
-}
-
-pageJump.addEventListener("click", jumpToPageEdge);
-window.addEventListener("scroll", () => updatePageJump(true), { passive: true });
-window.addEventListener("resize", () => updatePageJump());
-new ResizeObserver(() => updatePageJump()).observe(document.body);
-updatePageJump();
-
-refresh.addEventListener("click", () => refreshPlatforms(platforms));
-onPlatformDisconnected(id => {
-  if (disconnecting.has(id) || !platforms.some(platform => platform.id === id)) return;
-  clearPlatformSession(id);
-  render();
-});
-reducedMotion.addEventListener("change", () => {
-  if (reducedMotion.matches) platformThumbAnimation?.cancel();
-});
-platformOptions.addEventListener("change", () => {
-  positionPlatformThumb(true);
-  renderTasks();
-});
-for (const button of metricButtons) {
-  button.addEventListener("click", () => {
-    metricFilter = metricFilter === button.dataset.metric ? "all" : button.dataset.metric;
-    renderTasks();
-  });
-}
-get("clear-metric-filter").addEventListener("click", () => {
-  metricFilter = "all";
-  renderTasks();
-  metricButtons[0].focus({ preventScroll: true });
-});
 
 courseTrigger.addEventListener("click", () => setCourseMenuOpen(courseMenu.hidden));
 courseTrigger.addEventListener("keydown", event => {
@@ -782,7 +263,7 @@ courseMenu.addEventListener("click", event => {
 });
 courseClear.addEventListener("click", () => selectCourse(""));
 document.addEventListener("click", event => {
-  if (!courseMenu.hidden && !coursePicker.contains(event.target)) setCourseMenuOpen(false);
+  if (!courseMenu.hidden && !$("courseBox").contains(event.target)) setCourseMenuOpen(false);
 });
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || courseMenu.hidden) return;
@@ -790,28 +271,487 @@ document.addEventListener("keydown", event => {
   setCourseMenuOpen(false);
   focusCourseFilter();
 });
-toastUndo.addEventListener("click", () => {
-  if (undoTask) markTask(undoTask, null, toastUndo);
-});
-for (const button of sortButtons) {
-  button.addEventListener("click", () => {
-    const column = button.dataset.sort;
-    taskSort ??= new Map(defaultTaskSort.has(column) ? defaultTaskSort : []);
-    const direction = taskSort.get(column);
-    if (direction === "descending") taskSort.delete(column);
-    else taskSort.set(column, direction === "ascending" ? "descending" : "ascending");
-    renderTasks();
-  });
+
+function changeSort(column) {
+  taskSort ??= new Map(defaultSort.has(column) ? defaultSort : []);
+  const direction = taskSort.get(column);
+  if (direction === "descending") taskSort.delete(column);
+  else taskSort.set(column, direction === "ascending" ? "descending" : "ascending");
+  renderTasks();
 }
+
+function renderSortButtons() {
+  const order = taskSort ?? defaultSort;
+  for (const button of document.querySelectorAll("[data-sort]")) {
+    const key = button.dataset.sort;
+    const direction = order.get(key);
+    const priority = [...order.keys()].indexOf(key) + 1;
+    button.replaceChildren(columns[key], icon(!direction ? "sort" : direction === "ascending" ? "asc" : "desc"));
+    if (priority && order.size > 1) button.append(make("small", priority));
+    button.classList.toggle("active", !!direction);
+    if (button.closest("th")) button.parentElement.setAttribute("aria-sort", priority === 1 ? direction : "none");
+    else button.setAttribute("aria-pressed", !!direction);
+    const action = direction === "ascending" ? "切换为降序" : direction === "descending" ? "取消排序" : "加入升序排序";
+    const status = direction ? "，第 " + priority + " 排序项，" + (direction === "ascending" ? "升序" : "降序") : "";
+    button.title = action + " · 可依次点击多列";
+    button.setAttribute("aria-label", columns[key] + status + "。" + action);
+    button.onclick = () => changeSort(key);
+  }
+  $("sortText").textContent = columns[order.keys().next().value] || "排序";
+}
+
+$("mobileSort").onclick = () => {
+  const buttons = Object.keys(columns).map(key => {
+    const button = make("button", null, "nav");
+    button.dataset.sort = key;
+    return button;
+  });
+  const actions = make("div", null, "actions");
+  const reset = make("button", "默认排序", "btn");
+  reset.onclick = () => { taskSort = undefined; renderTasks(); };
+  const ok = make("button", "完成", "btn primary");
+  ok.onclick = () => dialog.close();
+  actions.append(reset, ok);
+  showDialog("多列排序", make("p", "依次选择排序项。再次点击切换降序，第三次点击取消该项。", "note"), ...buttons, actions);
+  renderSortButtons();
+};
+
+function renderTasks(animate = true) {
+  const now = Date.now();
+  const previousDetail = rows.get(dialog.dataset.task);
+  const all = platforms.flatMap(p => taskRows(p, states.get(p.id).snapshot, manual, now));
+  rows = new Map(all.map(row => [row.task.id, row]));
+  const pending = all.filter(row => row.metric !== "done");
+  const done = all.filter(row => row.metric === "done");
+  const matchesPlatform = row => !selectedPlatform || selectedPlatform === row.task.platform;
+  const inView = view === "done" ? done : view === "today" ? pending.filter(row => row.today) : pending.filter(matchesPlatform);
+  renderNavigation(pending, done, now);
+  renderFinished(done.filter(matchesPlatform));
+  renderCourseFilter(inView.map(row => row.task));
+  renderSortButtons();
+  const search = $("search").value.trim();
+  const query = search.toLowerCase();
+  const scoped = inView.filter(row => (!selectedCourse || selectedCourse === row.task.course) &&
+    [row.title, row.task.course, row.source, row.kind].join(" ").toLowerCase().includes(query));
+  for (const button of $("tabs").querySelectorAll("button")) {
+    const key = button.dataset.filter;
+    button.setAttribute("aria-pressed", key === metric);
+    button.querySelector("span").textContent = scoped.filter(row => key === "all" || key === row.metric).length;
+  }
+  positionInk();
+  const label = $("tabs").querySelector("[aria-pressed=true]").firstChild.textContent.trim();
+  const criteria = [metric === "all" ? "" : "仅显示" + label + "任务",
+    selectedCourse, search ? "搜索「" + search + "」" : ""].filter(Boolean);
+  $("banner").hidden = !criteria.length;
+  $("filterText").textContent = criteria.join(" · ");
+  const visible = scoped.filter(row => metric === "all" || metric === row.metric);
+  const order = taskSort ?? defaultSort;
+  if (order.size) visible.sort((a, b) => compareTaskRowsByColumns(a, b, order));
+  paintRows(visible, animate && !motion.matches && !$("board").inert);
+
+  const total = visible.length === scoped.length ? `共 ${visible.length} 项任务` : `显示 ${visible.length} / ${scoped.length} 项`;
+  $("total").textContent = total + (view === "done" ? "" : ` · 待办 ${scoped.filter(row => row.metric !== "unknown").length} 项`);
+  if (!visible.length) {
+    const offline = selectedPlatform && !states.get(selectedPlatform).connected;
+    const noSites = !platforms.some(p => states.get(p.id).connected);
+    const manage = offline || noSites || !all.length;
+    $("emptyText").textContent = offline ? "未连接，可在平台管理中进行连接" : noSites ? "连接任一平台即可开始。" :
+      view === "done" && !done.length ? "还没有手动完成的任务" :
+      !all.length ? "暂无任务，请查看平台同步状态。" : "没有符合当前条件的任务";
+    $("showAll").textContent = manage ? "平台管理" : "查看全部任务";
+    $("showAll").onclick = () => manage ? switchPanel(true) : navigate("all");
+  }
+  if (undoTask && rows.get(undoTask.task.id)?.task.status !== "unknown") hideToast();
+  if (dialog.open && previousDetail) {
+    const current = rows.get(dialog.dataset.task);
+    if (!current) dialog.close();
+    else if (current.task !== previousDetail.task || current.date !== previousDetail.date ||
+      current.status !== previousDetail.status) showDetails(current);
+  }
+}
+
+function cardFor(id) {
+  return $("cards").querySelector(`[data-platform="${CSS.escape(id)}"]`);
+}
+
+function cardState(id) {
+  return { ...states.get(id), region, schoolId: schoolIds[region] };
+}
+
+function renderCard(platform) {
+  const card = platformCard(platform, cardState(platform.id));
+  const old = cardFor(platform.id);
+  if (!old) {
+    $("addPlatform").before(card);
+    return;
+  }
+  const focused = old.querySelector(":focus")?.dataset.act;
+  if (old.querySelector(".rain details")?.open) card.querySelector("details").open = true;
+  old.replaceWith(card);
+  if (focused) {
+    const target = card.querySelector(`[data-act="${focused}"]`);
+    (target?.disabled ? $("backToTasks") : target)?.focus({ preventScroll: true });
+  }
+}
+
+async function loadPlatforms(id) {
+  const list = await createPlatforms(region, schoolIds[region] || "");
+  const targets = list.filter(p => !states.has(p.id) || p.id === id);
+  await Promise.all(targets.map(async p => states.set(p.id, await p.loadState())));
+  platforms = list;
+  for (const p of targets) renderCard(p);
+  $("platforms").replaceChildren($("thumb"), ...platforms.map(platform => {
+    const button = make("button", null, "nav");
+    button.dataset.platform = platform.id;
+    button.append(platformIcon(platform), make("span", platform.name, "nav-name"), make("span", null, "n"));
+    return button;
+  }));
+  renderSync();
+  renderTasks(false);
+}
+
+function canRefresh(platform) {
+  const state = states.get(platform.id);
+  return state.connected && !state.busy;
+}
+
+function renderSync() {
+  const all = platforms.map(p => states.get(p.id));
+  const busy = all.some(s => s.refreshing);
+  const trouble = all.filter(state => {
+    const view = platformCardView(state);
+    return view.warning || view.courseTasksWarning;
+  }).length;
+  const last = Math.max(...all.map(s => s.snapshot?.lastSuccessAt || 0));
+  const available = platforms.some(canRefresh);
+  const lastTime = last && formatDate(last);
+  $("syncInfo").textContent = busy ? "正在同步" : trouble ? trouble + " 个平台需处理" :
+    last ? "上次同步 " + (todayLabel(last) === todayLabel(Date.now()) ? lastTime.split(" ").at(-1) : lastTime) :
+    available ? "等待同步" : "连接学习平台";
+  $("syncInfo").classList.toggle("ok", !!last && !trouble && !busy);
+  for (const button of [$("manage"), $("mobileManage"), $("syncInfo")]) button.classList.toggle("warning", !!trouble);
+  for (const button of [$("refresh"), $("syncAll")]) {
+    button.classList.toggle("busy", busy);
+    button.disabled = !available;
+    button.querySelector("span").textContent = busy && !available ? "刷新中…" : "刷新全部";
+  }
+  $("managerNote").textContent = `${all.filter(s => s.connected).length} / ${all.length} 个平台已连接` +
+    (trouble ? ` · ${trouble} 个平台需处理` : "");
+}
+
+function clearPlatformSession(id) {
+  const taskIds = new Set((states.get(id)?.snapshot?.tasks ?? []).map(task => task.id));
+  for (const taskId of manual.keys()) {
+    if (taskId.startsWith(id + ":") || taskIds.has(taskId)) manual.delete(taskId);
+  }
+  states.set(id, { connected: false, courseTasksEnabled: false });
+}
+
+async function refreshPlatforms(candidates) {
+  const targets = candidates.filter(canRefresh);
+  if (!targets.length) return;
+  await Promise.all(targets.map(async platform => {
+    const state = states.get(platform.id);
+    state.busy = state.refreshing = true;
+    renderCard(platform);
+    renderSync();
+    try {
+      const snapshot = await platform.refresh();
+      if (snapshot) state.snapshot = snapshot;
+      else clearPlatformSession(platform.id);
+    } catch {
+      state.snapshot = { ...state.snapshot, status: "error", message: "无法保存同步结果，请再试一次。" };
+    } finally {
+      state.busy = state.refreshing = false;
+      renderCard(platform);
+      renderSync();
+      renderTasks();
+    }
+  }));
+  if (!undoTask && !dialog.open && $("manager").inert) {
+    notify($("manage").classList.contains("warning") ? "部分平台需要处理，请查看平台管理。" : "同步完成");
+  }
+}
+
+async function platformAction(platform, action) {
+  const state = states.get(platform.id);
+  if (state.busy) return;
+  state.busy = true;
+  state.disconnecting = action === "disconnect";
+  renderCard(platform);
+  renderSync();
+  try {
+    if (action === "disconnect") {
+      await platform.disconnect();
+      clearPlatformSession(platform.id);
+      notify(`已断开${platform.name}，并清除它在扩展中的任务数据。`);
+    } else if (action === "access") {
+      if (!await platform.requestCourseTaskAccess()) return;
+      state.courseTasksEnabled = true;
+    } else {
+      if (!state.connected) {
+        if (!await platform.requestAccess()) return;
+        Object.assign(state, await platform.loadState());
+      }
+      await platform.openSite();
+    }
+  } catch {
+    notify(action === "disconnect" ? "无法断开连接，请稍后重试。" : "操作失败，请检查扩展的站点权限。");
+    return;
+  } finally {
+    state.busy = state.disconnecting = false;
+    renderCard(platform);
+    renderSync();
+    renderTasks();
+    if (!$("manager").inert && document.activeElement === $("backToTasks")) {
+      cardFor(platform.id).querySelector('[data-act="connect"]').focus({ preventScroll: true });
+    }
+  }
+  if (action === "access") await refreshPlatforms([platform]);
+}
+
+function confirmAction(platform, action) {
+  const [title, text, label] = {
+    connect: ["连接" + platform.name, "允许扩展访问以下站点后，请在官网完成登录，再回到这里刷新状态。", "授权并登录"],
+    access: ["启用课程任务", "允许读取分组、个人、阅读和讨论任务。", "允许并刷新"],
+    disconnect: ["断开" + platform.name + "的连接？", "将清除该平台在扩展中的任务和手动标记。保留平台配置，不会退出官网账号，可重新连接。", "断开连接"]
+  }[action];
+  const actions = make("div", null, "actions");
+  const cancel = make("button", "取消", "btn");
+  cancel.id = "cancel";
+  cancel.onclick = () => dialog.close();
+  const confirm = make("button", label, "btn primary");
+  confirm.id = "confirm";
+  confirm.onclick = () => {
+    dialog.close();
+    platformAction(platform, action);
+  };
+  actions.append(cancel, confirm);
+  const body = make("div");
+  body.append(make("p", text, "note"));
+  if (action !== "disconnect") {
+    const origins = action === "access" ? platform.courseTaskOrigins : platform.origins;
+    body.append(make("p", origins.join("，"), "permission"));
+  }
+  showDialog(title, body, actions);
+}
+
+async function openEditor(id) {
+  try {
+    const config = id ? await loadPlatformDetails(id) : null;
+    if (id && !config) return notify("找不到该平台配置。");
+    if ($("manager").inert) return;
+    editPlatform(config, cardState(id), async savedId => {
+      await loadPlatforms(savedId);
+      dialog.close();
+      const card = cardFor(savedId);
+      card.scrollIntoView({ block: "nearest" });
+      card.querySelector(".identity").focus({ preventScroll: true });
+      $("managerNote").textContent = card.querySelector(".identity").textContent + (id ? " 已保存。" : " 已添加。点击「连接」后刷新状态。");
+    });
+  } catch {
+    notify("无法读取平台配置，请重试。");
+  }
+}
+
+$("cards").onclick = event => {
+  const action = event.target.closest("[data-act]")?.dataset.act;
+  if (!action) return;
+  const platform = platforms.find(p => p.id === event.target.closest("article").dataset.platform);
+  if (action === "edit") openEditor(platform.id);
+  else if (action === "refresh") refreshPlatforms([platform]);
+  else if (action === "connect" && states.get(platform.id).connected) platformAction(platform, action);
+  else confirmAction(platform, action);
+};
+$("addPlatform").onclick = () => openEditor();
+$("refresh").onclick = $("syncAll").onclick = () => refreshPlatforms(platforms);
+
+async function saveRainSettings(nextRegion, nextSchoolIds) {
+  const state = states.get("yuketang");
+  if (state.busy) return;
+  state.busy = true;
+  const active = cardFor("yuketang").querySelector(":focus")?.localName;
+  const rain = platforms.find(platform => platform.id === "yuketang");
+  renderCard(rain);
+  renderSync();
+  try {
+    await storeRainSettings(nextRegion, nextSchoolIds);
+    region = nextRegion;
+    schoolIds = nextSchoolIds;
+    await loadPlatforms("yuketang");
+    $("managerNote").textContent = "已保存" + rainRegions[region].name + "的设置。";
+    if (active) cardFor("yuketang").querySelector(".rain " + active)?.focus({ preventScroll: true });
+  } catch {
+    state.busy = false;
+    renderCard(rain);
+    renderSync();
+    notify("无法更新雨课堂设置，请再试一次。");
+  }
+}
+
+function saveSchool(input) {
+  if (!input.reportValidity()) return;
+  saveRainSettings(region, { ...schoolIds, [region]: input.value });
+}
+$("cards").onchange = event => {
+  if (event.target.matches(".rain select")) saveRainSettings(event.target.value, schoolIds);
+  if (event.target.matches(".rain input")) saveSchool(event.target);
+};
+$("cards").onsubmit = event => {
+  event.preventDefault();
+  saveSchool(event.target.querySelector("input"));
+};
+
+function setNav(open) {
+  document.body.classList.toggle("open", open);
+  $("menu").setAttribute("aria-expanded", open);
+  $("main").inert = $("toast").inert = $("jump").inert = open;
+  if (open) $("closeNav").focus();
+  else if (narrow.matches) $("menu").focus();
+}
+
+function switchPanel(managing) {
+  if (document.body.classList.contains("open")) setNav(false);
+  setCourseMenuOpen(false);
+  $("board").inert = managing;
+  $("manager").inert = !managing;
+  $("manage").setAttribute("aria-pressed", managing);
+  $("mobileManage").setAttribute("aria-pressed", managing);
+  window.scrollTo(0, 0);
+  renderTasks(false);
+  $(managing ? "backToTasks" : narrow.matches ? "mobileManage" : "manage").focus({ preventScroll: true });
+}
+
+function clearFilters() {
+  $("search").value = "";
+  selectedCourse = "";
+  metric = "all";
+}
+
+function navigate(nextView, platform = "") {
+  const returning = $("board").inert;
+  if (!platform && !(returning && nextView === view && !selectedPlatform)) clearFilters();
+  view = nextView;
+  selectedPlatform = platform;
+  if (returning) return switchPanel(false);
+  if (document.body.classList.contains("open")) setNav(false);
+  renderTasks();
+  window.scrollTo(0, 0);
+}
+
+$("menu").onclick = () => setNav(true);
+$("closeNav").onclick = $("shade").onclick = () => setNav(false);
+$("manage").onclick = $("mobileManage").onclick = () => switchPanel($("manager").inert);
+$("syncInfo").onclick = () => switchPanel(true);
+$("backToTasks").onclick = () => switchPanel(false);
+$("closeDialog").onclick = () => dialog.close();
+dialog.onclick = event => {
+  if (event.target !== dialog) return;
+  const r = dialog.getBoundingClientRect();
+  if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+};
+dialog.onclose = () => {
+  if (dialog.open) return;
+  delete dialog.dataset.task;
+  $("content").replaceChildren();
+};
+
+$("today").onclick = () => navigate(view === "today" ? "all" : "today");
+$("clear").onclick = () => { clearFilters(); renderTasks(); };
+$("search").oninput = () => renderTasks();
+$("rail").onclick = event => {
+  const button = event.target.closest("[data-view], [data-platform]");
+  if (button) navigate(button.dataset.view || "all", button.dataset.platform);
+};
+$("tabs").onclick = event => {
+  const filter = event.target.closest("button")?.dataset.filter;
+  if (!filter) return;
+  metric = metric === filter ? "all" : filter;
+  renderTasks();
+};
+
+document.addEventListener("keydown", event => {
+  if (dialog.open || event.isComposing || event.defaultPrevented) return;
+  const selector = "#rail [data-view], #rail [data-platform]";
+  if (event.target.matches(selector) && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+    event.preventDefault();
+    const items = [...document.querySelectorAll(selector)];
+    const delta = ["ArrowUp", "ArrowLeft"].includes(event.key) ? -1 : 1;
+    const next = items[(items.indexOf(event.target) + delta + items.length) % items.length];
+    next.focus();
+    if (!narrow.matches) next.click();
+    return;
+  }
+  if (document.body.classList.contains("open")) {
+    if (event.key === "Escape") setNav(false);
+    return;
+  }
+  if (!$("manager").inert) {
+    if (event.key === "Escape") switchPanel(false);
+    return;
+  }
+  if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.target.matches("input,select")) {
+    event.preventDefault();
+    setCourseMenuOpen(false);
+    $("search").focus();
+  }
+  if (event.key === "Escape" && event.target === $("search")) {
+    $("search").value = "";
+    renderTasks();
+    $("search").blur();
+  }
+});
+
+let previousY = scrollY;
+function updateJump() {
+  const jump = $("jump");
+  const up = scrollY < previousY;
+  if (scrollY !== previousY) {
+    jump.classList.toggle("up", up);
+    jump.title = up ? "回到顶部" : "跳到底部";
+    jump.setAttribute("aria-label", jump.title);
+  }
+  jump.hidden = scrollY <= 1 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+  previousY = scrollY;
+}
+$("jump").onclick = () => window.scrollTo({
+  top: $("jump").classList.contains("up") ? 0 : document.documentElement.scrollHeight,
+  behavior: motion.matches ? "instant" : "smooth"
+});
+window.addEventListener("scroll", updateJump, { passive: true });
+new ResizeObserver(updateJump).observe(document.body);
+narrow.addEventListener("change", () => {
+  if (document.body.classList.contains("open")) setNav(false);
+});
+window.addEventListener("resize", () => { positionInk(); positionThumb(); });
+motion.addEventListener("change", () => { if (motion.matches) renderTasks(false); });
+
+onPlatformDisconnected(id => {
+  const platform = platforms.find(p => p.id === id);
+  if (!platform || states.get(id).disconnecting) return;
+  clearPlatformSession(id);
+  renderCard(platform);
+  renderSync();
+  renderTasks();
+});
 
 try {
   const [saved, statuses] = await Promise.all([loadRainSettings(), loadManualTaskStatuses()]);
-  manualTaskStatuses = statuses;
+  manual = statuses;
   schoolIds = saved.rainSchoolIds ?? {};
   if (Object.hasOwn(rainRegions, saved.rainRegion)) region = saved.rainRegion;
   await loadPlatforms();
-  renderPlatformFilter();
-  render();
+  if (["#connect", "#connections-title"].includes(location.hash)) {
+    const edit = location.hash === "#connect";
+    const id = new URLSearchParams(location.search).get("edit");
+    history.replaceState(null, "", "dashboard.html");
+    switchPanel(true);
+    if (edit) openEditor(id);
+  }
+  setInterval(() => {
+    renderSync();
+    renderTasks(false);
+  }, 60000);
 } catch {
   notify("本地看板初始化失败，请重新打开扩展。");
 }
