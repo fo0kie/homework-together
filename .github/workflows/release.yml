@@ -13,10 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: 核对版本并发布安装包到草稿
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: 核对版本并打包扩展
         run: |
           version=$(node -p "require('./extension/manifest.json').version")
 
@@ -26,10 +30,23 @@ jobs:
             exit 1
           fi
 
-          archive="homework-together-$version.zip"
-          git archive --format=zip --output="$archive" HEAD:extension
+          git archive --format=zip --output="homework-together-$version.zip" HEAD:extension
 
-          gh release create --draft "$GITHUB_REF_NAME" "$archive" \
+      - name: 安装中文字体并用 Chrome 渲染截图
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          node scripts/release-screenshots.mjs "$RUNNER_TEMP/screenshots"
+
+      - name: 将安装包和截图上传至发布草稿
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create --draft "$GITHUB_REF_NAME" "homework-together-${GITHUB_REF_NAME#v}.zip" \
+            "$RUNNER_TEMP/screenshots/dashboard-landscape.png" \
+            "$RUNNER_TEMP/screenshots/dashboard-portrait.png" \
+            "$RUNNER_TEMP/screenshots/platforms.png" \
+            "$RUNNER_TEMP/screenshots/platform-editor.png" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --generate-notes \

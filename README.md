@@ -1,9 +1,17 @@
 # 大学作业 ALL in one。
 
 <p align="center">
-  <a href="docs/images/dashboard-landscape.png"><img src="docs/images/dashboard-landscape.png" alt="课业待办横屏看板，任务清单与平台连接并排显示" width="74%"></a>
-  <a href="docs/images/dashboard-portrait.png"><img src="docs/images/dashboard-portrait.png" alt="课业待办竖屏任务清单，任务以卡片显示" width="20%"></a>
+  <a href="https://github.com/dsadw/homework-together/releases/latest/download/dashboard-landscape.png"><img src="https://github.com/dsadw/homework-together/releases/latest/download/dashboard-landscape.png" alt="课业待办横屏看板，左侧为平台导航，右侧为任务清单" width="74%"></a>
+  <a href="https://github.com/dsadw/homework-together/releases/latest/download/dashboard-portrait.png"><img src="https://github.com/dsadw/homework-together/releases/latest/download/dashboard-portrait.png" alt="课业待办竖屏任务清单，任务以卡片显示" width="20%"></a>
 </p>
+
+<details>
+  <summary>查看平台管理和编辑界面</summary>
+  <p align="center">
+    <a href="https://github.com/dsadw/homework-together/releases/latest/download/platforms.png"><img src="https://github.com/dsadw/homework-together/releases/latest/download/platforms.png" alt="平台管理与同步状态" width="48%"></a>
+    <a href="https://github.com/dsadw/homework-together/releases/latest/download/platform-editor.png"><img src="https://github.com/dsadw/homework-together/releases/latest/download/platform-editor.png" alt="编辑平台名称与图标，实时预览卡片" width="48%"></a>
+  </p>
+</details>
 
 在一个看板里查看学习通、中国大学 MOOC、雨课堂、头歌和智慧树等网课平台的作业、测验与考试。
 
