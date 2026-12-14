@@ -5,15 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <title>课业待办</title>
+    <link rel="icon" type="image/png" href="icons/icon-32.png">
     <link rel="stylesheet" href="frontend/dashboard.css">
     <link rel="stylesheet" href="frontend/connect.css">
     <script type="module" src="frontend/dashboard.js"></script>
   </head>
   <body>
     <aside id="rail" aria-label="看板导航">
-      <div class="brand">
-        <i data-icon="logo"></i>
-        课业待办
+      <div class="rail-brand">
+        <button type="button" class="brand" data-about aria-haspopup="dialog" aria-label="关于课业待办" title="关于课业待办">
+          <i data-icon="logo"></i>
+          课业待办
+        </button>
         <button id="closeNav" class="square" aria-label="收起导航"><i data-icon="x"></i></button>
       </div>
       <nav id="views" aria-label="任务视图">
@@ -42,7 +45,7 @@
         </button>
         <div class="meta">
           本地存储
-          <span id="version"></span>
+          <span id="version" data-version></span>
         </div>
       </div>
     </aside>
@@ -50,10 +53,10 @@
     <main id="main">
       <div id="mobile" class="page">
         <button class="square" id="menu" aria-label="打开导航" aria-expanded="false" aria-controls="rail"><i data-icon="menu"></i></button>
-        <div class="brand">
+        <button type="button" class="brand" data-about aria-haspopup="dialog" aria-label="关于课业待办" title="关于课业待办">
           <i data-icon="logo"></i>
           课业待办
-        </div>
+        </button>
         <button class="square" id="mobileManage" aria-label="平台管理" aria-controls="manager" aria-pressed="false">
           <i data-icon="sliders"></i>
         </button>
@@ -179,6 +182,26 @@
       <span id="message"></span>
       <button id="undo" hidden>撤销</button>
     </div>
+    <template id="about-template">
+      <div class="about">
+        <img class="about-logo" src="icons/icon-128.png" width="108" height="108" alt="">
+        <strong class="about-name">课业待办</strong>
+        <span data-version></span>
+        <div class="about-buttons">
+          <a class="btn" href="https://github.com/fo0kie/homework-together" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+            </svg>
+            查看项目
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+          </a>
+          <button class="btn primary" type="button" id="check-update">
+            <span>检查更新</span>
+          </button>
+        </div>
+        <p id="update-result" role="status"></p>
+      </div>
+    </template>
     <template id="editor-template">
       <form id="platform-form">
         <div class="edit-grid">

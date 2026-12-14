@@ -41,7 +41,8 @@ export function platformCardView({ connected, snapshot, refreshing }) {
     status,
     statusLabel: statusLabels[status],
     detail,
-    warning: warnings[status] ? snapshot?.message || warnings[status] : "",
+    warning: connected && status === "not_connected" ? "缺少站点权限，请在浏览器的扩展管理页恢复权限后重试。" :
+      warnings[status] ? snapshot?.message || warnings[status] : "",
     courseTasksWarning: refreshing ? "" : snapshot?.courseTasksMessage,
     siteLabel: status === "not_connected" ? "连接" : status === "login_required" ? "重新登录" : "打开官网"
   };

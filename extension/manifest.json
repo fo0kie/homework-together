@@ -3,6 +3,13 @@
   "name": "课业待办",
   "version": "0.2.3",
   "description": "大学作业 ALL in one。",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "24": "icons/icon-24.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["scripting", "storage"],
   "optional_host_permissions": [
     "https://mooc1-api.chaoxing.com/*",
@@ -20,6 +27,14 @@
     "https://onlineexamh5new.zhihuishu.com/*",
     "https://*/*"
   ],
-  "action": { "default_title": "打开课业待办" },
+  "action": {
+    "default_title": "打开课业待办",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "24": "icons/icon-24.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
   "background": { "service_worker": "backend/background.js" }
 }

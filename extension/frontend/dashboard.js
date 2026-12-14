@@ -7,7 +7,7 @@ import { formatDate, platformCard, platformCardView } from "./platform-card.js";
 import { platformColor, platformIcon } from "./platform-icon.js";
 import { editPlatform } from "./connect.js";
 import { taskRows, taskDetails, todayLabel, paintRows } from "./task-list.js";
-import { $, make, icon, showDialog } from "./ui.js";
+import { $, make, icon, link, showDialog } from "./ui.js";
 
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const narrow = matchMedia("(max-width: 1010px)");
@@ -31,7 +31,29 @@ let undoTask;
 let toastTimer;
 
 document.querySelectorAll("[data-icon]").forEach(node => node.replaceWith(icon(node.dataset.icon)));
-$("version").textContent = "v" + chrome.runtime.getManifest().version;
+
+// Chrome keeps the loaded manifest until the unpacked extension is reloaded.
+const loadedVersion = chrome.runtime.getManifest().version;
+let currentVersion = loadedVersion;
+function displayVersion() {
+  for (const label of document.querySelectorAll("[data-version]")) {
+    label.textContent = "v" + currentVersion;
+    label.title = currentVersion === loadedVersion ? "" :
+      `浏览器当前加载的是 v${loadedVersion}，重新加载扩展后新版本才会生效。`;
+  }
+}
+
+async function updateVersion() {
+  try {
+    const response = await fetch("manifest.json", { cache: "no-store" });
+    if (response.ok) currentVersion = (await response.json()).version || loadedVersion;
+  } catch {
+    // The manifest may be temporarily incomplete while it is being saved.
+  }
+  displayVersion();
+}
+updateVersion();
+window.addEventListener("focus", updateVersion);
 
 function hideToast() {
   clearTimeout(toastTimer);
@@ -378,7 +400,60 @@ function cardState(id) {
   return { ...states.get(id), region, schoolId: schoolIds[region] };
 }
 
-function renderCard(platform) {
+function showSyncError(platform, view) {
+  const reason = make("div", null, "sync-error");
+  for (const message of [view.warning, view.courseTasksWarning]) {
+    if (message) reason.append(make("p", message));
+  }
+  if (view.warning && states.get(platform.id).snapshot.lastSuccessAt) reason.append(make("p", view.detail, "note"));
+
+  const actions = make("div", null, "actions");
+  if (view.status === "login_required") {
+    const login = make("button", "重新登录", "btn");
+    login.onclick = () => {
+      dialog.close();
+      platformAction(platform, "connect");
+    };
+    actions.append(login);
+  }
+  const retry = make("button", "重新同步", "btn primary");
+  retry.id = "retry-sync";
+  retry.prepend(icon("sync"));
+  retry.onclick = () => {
+    dialog.close();
+    refreshPlatforms([platform]);
+  };
+  actions.append(retry);
+  showDialog(platform.name + " · " + (view.warning ? view.statusLabel : "课程任务同步失败"), reason, actions);
+}
+
+function renderPlatform(platform, refreshed = false) {
+  const state = states.get(platform.id);
+  const view = platformCardView(state);
+  const failed = state.connected && Boolean(view.warning || view.courseTasksWarning);
+  const row = $("platforms").querySelector(`[data-platform="${CSS.escape(platform.id)}"]`).parentElement;
+  const refresh = row.querySelector(".nav-refresh");
+  row.classList.toggle("sync-failed", failed);
+  refresh.title = failed ? `查看${platform.name}的同步问题` : "刷新" + platform.name;
+  refresh.setAttribute("aria-label", refresh.title);
+  refresh.setAttribute("aria-haspopup", failed ? "dialog" : "false");
+  refresh.onclick = failed ? () => showSyncError(platform, view) : () => refreshPlatforms([platform]);
+  refresh.hidden = !state.connected || (state.busy && !state.refreshing);
+  refresh.setAttribute("aria-disabled", Boolean(state.busy));
+  clearTimeout(row.successTimer);
+  row.classList.remove("show-count");
+  const restarting = state.refreshing && row.classList.contains("refreshed");
+  row.classList.toggle("refreshed", refreshed);
+  // Commit the empty fill before restarting during the previous success flash.
+  if (restarting) void getComputedStyle(row.querySelector(".nav-progress"), "::before").width;
+  row.setAttribute("aria-busy", Boolean(state.refreshing));
+  if (refreshed) {
+    row.successTimer = setTimeout(() => {
+      row.classList.toggle("show-count", row.matches(":hover"));
+      row.classList.remove("refreshed");
+    }, 1350);
+  }
+
   const card = platformCard(platform, cardState(platform.id));
   const old = cardFor(platform.id);
   if (!old) {
@@ -399,13 +474,22 @@ async function loadPlatforms(id) {
   const targets = list.filter(p => !states.has(p.id) || p.id === id);
   await Promise.all(targets.map(async p => states.set(p.id, await p.loadState())));
   platforms = list;
-  for (const p of targets) renderCard(p);
-  $("platforms").replaceChildren($("thumb"), ...platforms.map(platform => {
+  for (const platform of targets) {
+    const row = make("div", null, "platform-row");
     const button = make("button", null, "nav");
     button.dataset.platform = platform.id;
     button.append(platformIcon(platform), make("span", platform.name, "nav-name"), make("span", null, "n"));
-    return button;
-  }));
+    const refresh = make("button", null, "nav-refresh");
+    const error = icon("x");
+    error.classList.add("refresh-error");
+    refresh.append(icon("sync"), error, icon("check"));
+    row.onpointerleave = () => row.classList.remove("show-count");
+    row.append(make("span", null, "nav-progress"), button, refresh);
+    const old = $("platforms").querySelector(`[data-platform="${CSS.escape(platform.id)}"]`);
+    if (old) old.parentElement.replaceWith(row);
+    else $("platforms").append(row);
+    renderPlatform(platform);
+  }
   renderSync();
   renderTasks(false);
 }
@@ -453,7 +537,7 @@ async function refreshPlatforms(candidates) {
   await Promise.all(targets.map(async platform => {
     const state = states.get(platform.id);
     state.busy = state.refreshing = true;
-    renderCard(platform);
+    renderPlatform(platform);
     renderSync();
     try {
       const snapshot = await platform.refresh();
@@ -463,7 +547,8 @@ async function refreshPlatforms(candidates) {
       state.snapshot = { ...state.snapshot, status: "error", message: "无法保存同步结果，请再试一次。" };
     } finally {
       state.busy = state.refreshing = false;
-      renderCard(platform);
+      const success = states.get(platform.id) === state && state.snapshot?.status === "ok" && !state.snapshot.courseTasksMessage;
+      renderPlatform(platform, success);
       renderSync();
       renderTasks();
     }
@@ -478,7 +563,7 @@ async function platformAction(platform, action) {
   if (state.busy) return;
   state.busy = true;
   state.disconnecting = action === "disconnect";
-  renderCard(platform);
+  renderPlatform(platform);
   renderSync();
   try {
     if (action === "disconnect") {
@@ -500,7 +585,7 @@ async function platformAction(platform, action) {
     return;
   } finally {
     state.busy = state.disconnecting = false;
-    renderCard(platform);
+    renderPlatform(platform);
     renderSync();
     renderTasks();
     if (!$("manager").inert && document.activeElement === $("backToTasks")) {
@@ -572,7 +657,7 @@ async function saveRainSettings(nextRegion, nextSchoolIds) {
   state.busy = true;
   const active = cardFor("yuketang").querySelector(":focus")?.localName;
   const rain = platforms.find(platform => platform.id === "yuketang");
-  renderCard(rain);
+  renderPlatform(rain);
   renderSync();
   try {
     await storeRainSettings(nextRegion, nextSchoolIds);
@@ -583,7 +668,7 @@ async function saveRainSettings(nextRegion, nextSchoolIds) {
     if (active) cardFor("yuketang").querySelector(".rain " + active)?.focus({ preventScroll: true });
   } catch {
     state.busy = false;
-    renderCard(rain);
+    renderPlatform(rain);
     renderSync();
     notify("无法更新雨课堂设置，请再试一次。");
   }
@@ -639,6 +724,86 @@ function navigate(nextView, platform = "") {
   window.scrollTo(0, 0);
 }
 
+function compareVersions(latest, current) {
+  const a = latest.split(".").map(Number);
+  const b = current.split(".").map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const difference = (a[i] ?? 0) - (b[i] ?? 0);
+    if (difference) return difference;
+  }
+  return 0;
+}
+
+const repository = "fo0kie/homework-together";
+const releases = "https://github.com/" + repository + "/releases";
+const githubAccess = { origins: ["https://github.com/*"] };
+
+async function latestReleaseTag(useWebsite) {
+  const url = useWebsite ? releases + "/latest" : "https://api.github.com/repos/" + repository + "/releases/latest";
+  const response = await fetch(url, {
+    method: useWebsite ? "HEAD" : "GET", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(6000)
+  });
+  if (response.status === 429 || (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")) {
+    throw new Error("GitHub 请求过多，请稍后再试");
+  }
+  if (!response.ok) throw new Error("GitHub 返回 HTTP " + response.status);
+
+  // The public release page redirects to the tag without requiring an API request.
+  const prefix = releases + "/tag/";
+  const tag = useWebsite
+    ? (response.url.startsWith(prefix) && response.url.slice(prefix.length))
+    : (await response.json()).tag_name;
+  if (!/^v\d+(?:\.\d+){0,3}$/.test(tag)) throw new Error("无法识别正式版版本号");
+  return tag;
+}
+
+async function checkForUpdate(requestAccess = false) {
+  const button = $("check-update");
+  const label = button.querySelector("span");
+  const result = $("update-result");
+  result.replaceChildren();
+  button.disabled = true;
+  button.classList.add("busy");
+  label.textContent = "检查中…";
+  let useWebsite = false;
+  try {
+    useWebsite = requestAccess ? await chrome.permissions.request(githubAccess) : await chrome.permissions.contains(githubAccess);
+    if (requestAccess && !useWebsite) throw new Error("未授权访问 GitHub 网页");
+    const tag = await latestReleaseTag(useWebsite);
+    const comparison = compareVersions(tag.slice(1), currentVersion);
+    if (comparison > 0) {
+      result.append("发现新版本 " + tag + "　", link("前往下载 ↗", releases + "/tag/" + tag, "link"));
+    } else {
+      result.textContent = comparison === 0 ? "已是最新版本" : "暂无更新";
+    }
+  } catch (error) {
+    const reason = error.name === "TimeoutError" ? "连接 GitHub 超时" :
+      error instanceof TypeError ? "无法连接 GitHub" :
+      error instanceof SyntaxError ? "无法解析 GitHub 响应" : error.message;
+    result.append(reason, make("br"));
+    if (!useWebsite) {
+      const retry = make("button", "授权 GitHub 网页重试", "link");
+      retry.onclick = () => checkForUpdate(true);
+      result.append(retry, "　");
+    }
+    result.append(link("查看发布页 ↗", releases + "/latest", "link"));
+  } finally {
+    button.disabled = false;
+    button.classList.remove("busy");
+    label.textContent = "检查更新";
+  }
+}
+
+function showAbout() {
+  if (document.body.classList.contains("open")) setNav(false);
+  const content = $("about-template").content.cloneNode(true);
+  showDialog("关于课业待办", content);
+  $("check-update").prepend(icon("sync"));
+  $("check-update").onclick = () => checkForUpdate();
+  displayVersion();
+}
+
+document.querySelectorAll("[data-about]").forEach(button => button.onclick = showAbout);
 $("menu").onclick = () => setNav(true);
 $("closeNav").onclick = $("shade").onclick = () => setNav(false);
 $("manage").onclick = $("mobileManage").onclick = () => switchPanel($("manager").inert);
@@ -730,7 +895,7 @@ onPlatformDisconnected(id => {
   const platform = platforms.find(p => p.id === id);
   if (!platform || states.get(id).disconnecting) return;
   clearPlatformSession(id);
-  renderCard(platform);
+  renderPlatform(platform);
   renderSync();
   renderTasks();
 });

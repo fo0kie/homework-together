@@ -5,6 +5,144 @@ import test from "node:test";
 import { chromePath, openDashboard } from "./dashboard-browser.mjs";
 
 const skip = chromePath ? false : "Chrome unavailable. Set CHROME_BIN to run the browser regression.";
+test("sidebar follows manifest.json even when Chrome still reports an older version", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, evaluate } = await openDashboard(t);
+  const { version } = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    const manifest = chrome.runtime.getManifest();
+    chrome.runtime.getManifest = () => ({ ...manifest, version: "0.0.1" });
+  ` });
+  await navigate();
+  await waitFor(version => document.querySelector("#version")?.textContent === "v" + version, version);
+  assert.match(await evaluate(() => document.querySelector("#version").title), /v0\.0\.1/);
+});
+
+test("the brand opens plugin details from the sidebar, mobile header and drawer", { skip, timeout: 15000 }, async t => {
+  const { navigate, resize, waitFor, click, pointerClick, press, evaluate } = await openDashboard(t);
+  await resize(1440, 900);
+  await navigate();
+  await waitFor(() => document.querySelector("#cards article") && document.querySelector("#version").textContent);
+  const sidebar = "#rail [data-about]";
+  const mobile = "#mobile [data-about]";
+  const checkAbout = async () => {
+    await waitFor(() => document.querySelector("#dialog[open] [data-version]")?.textContent);
+    assert.ok(await evaluate(() => {
+      const dialog = document.querySelector("#dialog");
+      return dialog.querySelector("#dialogTitle").textContent === "关于课业待办" &&
+        dialog.querySelector("[data-version]").textContent === document.querySelector("#version").textContent &&
+        !dialog.querySelector("dl") && dialog.querySelector(".about-logo")?.width >= 96 &&
+        dialog.querySelector("#check-update").offsetTop === dialog.querySelector("a").offsetTop &&
+        dialog.querySelector('a[href="https://github.com/fo0kie/homework-together"]')?.target === "_blank" &&
+        dialog.scrollWidth === dialog.clientWidth && document.activeElement.id === "closeDialog";
+    }));
+  };
+
+  await pointerClick(sidebar + " svg");
+  await checkAbout();
+  await press("Escape", 27);
+  assert.ok(await evaluate(selector => document.activeElement.matches(selector), sidebar));
+
+  await resize(320, 640);
+  await click("#mobileManage");
+  await evaluate(selector => document.querySelector(selector).focus(), mobile);
+  await press("Enter", 13);
+  await checkAbout();
+  await click("#closeDialog");
+  assert.ok(await evaluate(() => !document.getElementById("manager").inert));
+
+  await click("#menu");
+  await click(sidebar);
+  await checkAbout();
+  await press("Escape", 27);
+  assert.ok(await evaluate(() => !document.querySelector("#main").inert && !document.querySelector("#dialog").open));
+});
+
+test("update checks are manual, compare numeric versions and recover after failure", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, click, evaluate } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    const originalFetch = window.fetch;
+    window.checks = 0;
+    window.fetch = (url, options) => {
+      if (url === "manifest.json") return Promise.resolve(Response.json({ version: "0.2.9" }));
+      if (url !== "https://api.github.com/repos/fo0kie/homework-together/releases/latest") return originalFetch(url, options);
+      window.checks++;
+      return new Promise(resolve => {
+        window.finishCheck = (tag_name, status) => resolve(Response.json({ tag_name }, { status }));
+      });
+    };
+  ` });
+  await navigate();
+  await waitFor(() => document.getElementById("version")?.textContent === "v0.2.9");
+  await click("#mobileManage");
+  await click("#mobile [data-about]");
+  assert.equal(await evaluate(() => window.checks), 0);
+  const check = async (tag, status = 200) => {
+    await click("#check-update");
+    await waitFor(() => window.finishCheck && document.getElementById("check-update").disabled);
+    await evaluate((tag, status) => {
+      window.finishCheck(tag, status);
+      delete window.finishCheck;
+    }, tag, status);
+    await waitFor(() => !document.getElementById("check-update").disabled);
+    return evaluate(() => document.getElementById("update-result").textContent);
+  };
+  assert.match(await check("v0.2.10"), /v0\.2\.10/);
+  assert.equal(await evaluate(() => document.querySelector("#update-result a").href),
+    "https://github.com/fo0kie/homework-together/releases/tag/v0.2.10");
+  assert.match(await check("v0.2.9"), /已是最新/);
+  assert.match(await check("v0.2.8"), /暂无更新/);
+  assert.match(await check("v0.3.0-beta"), /版本号/);
+  assert.match(await check(null, 503), /503/);
+  assert.match(await check(null, 429), /请求过多/);
+  assert.match(await check("v1.0.0"), /v1\.0\.0/);
+});
+
+test("a timed-out update check can use the official release redirect with explicit permission", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, click, evaluate } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    const originalFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (url === "manifest.json") return Response.json({ version: "0.2.9" });
+      if (url.startsWith("https://api.github.com/")) throw new DOMException("Timeout", "TimeoutError");
+      if (url === "https://github.com/fo0kie/homework-together/releases/latest") {
+        if (!window.granted || options.method !== "HEAD" || options.credentials !== "omit") throw new Error("Unexpected request");
+        return { ok: true, url: window.releaseUrl };
+      }
+      return originalFetch(url, options);
+    };
+    chrome.permissions.contains = async ({origins}) => origins[0] === "https://github.com/*" && !!window.granted;
+    chrome.permissions.request = async ({origins}) => {
+      window.requested = origins;
+      return window.granted = !!window.allow;
+    };
+  ` });
+  await navigate();
+  await waitFor(() => document.getElementById("version")?.textContent === "v0.2.9");
+  await click("#mobile [data-about]");
+  const result = () => evaluate(() => document.querySelector("#update-result").textContent);
+  const check = async selector => {
+    await click(selector);
+    await waitFor(() => !document.querySelector("#check-update").disabled);
+  };
+  await check("#check-update");
+  assert.match(await result(), /超时/);
+  assert.equal(await evaluate(() => window.requested), undefined);
+  await check("#update-result button");
+  assert.deepEqual(await evaluate(() => window.requested), ["https://github.com/*"]);
+  assert.match(await result(), /未授权/);
+  await evaluate(() => {
+    window.allow = true;
+    window.releaseUrl = "https://github.com/fo0kie/homework-together/releases/tag/v0.2.10";
+  });
+  await check("#update-result button");
+  assert.match(await result(), /发现新版本 v0\.2\.10/);
+  await evaluate(() => { window.releaseUrl = "https://github.com/another/repo/releases/tag/v9.9.9"; });
+  await check("#check-update");
+  assert.doesNotMatch(await result(), /发现新版本|已是最新/);
+  assert.equal(await evaluate(() => document.querySelector("#update-result a").href),
+    "https://github.com/fo0kie/homework-together/releases/latest");
+});
+
 test("dashboard interactions and layout in an unpacked Chrome extension", { skip, timeout: 35000 }, async t => {
   const { page, evaluate, waitFor, click, pointerClick, press, resize, navigate } = await openDashboard(t);
   const now = Date.parse("2026-12-31T06:00:00+08:00");
@@ -78,6 +216,12 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.deepEqual(await counts(), ["9", "5", "2", "2"]);
   assert.equal(await read("#total"), "共 9 项任务 · 待办 7 项");
   assert.equal(await read("#date"), "12 月 31 日　星期四");
+  await click('#platforms [data-platform="icourse163"] + .nav-refresh');
+  assert.equal(await read("#dialogTitle"), "中国大学 MOOC · 需要登录");
+  assert.match(await read("#content"), /登录已失效，请重新登录。/);
+  assert.match(await read("#content .note"), /显示旧数据/);
+  assert.equal(await read("#content .actions button"), "重新登录");
+  await press("Escape", 27);
   await click("#today");
   assert.deepEqual(await visibleTasks(), ["late-hours", "estimate-past"]);
   await click("#today");
@@ -931,6 +1075,116 @@ test("search, course, metrics and multi-sort survive sliding panels and keyboard
   await click("#addPlatform");
   await click("#cancel");
   assert.ok(await evaluate(() => document.querySelector("#board").inert && !document.querySelector("#dialog").open));
+});
+
+test("sidebar refresh is independent of filtering and only confirms a complete sync", { skip, timeout: 15000 }, async t => {
+  const { page, evaluate, waitFor, click, press, resize, navigate } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    chrome.permissions.contains = async ({ origins }) => origins[0].includes("icourse163");
+    chrome.tabs.create = async () => ({ id: 1 });
+    chrome.tabs.get = async () => ({ status: "complete", url: "https://www.icourse163.org/" });
+    chrome.tabs.remove = async () => {};
+    chrome.scripting.executeScript = async () => [{ result: await new Promise(resolve => window.finish = resolve) }];
+  ` });
+  await resize(1440, 900);
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await navigate();
+  const nav = '#platforms [data-platform="icourse163"]';
+  const refresh = nav + " + .nav-refresh";
+  await waitFor(selector => document.querySelector(selector), nav);
+  const opacity = selector => evaluate(selector => getComputedStyle(document.querySelector(selector)).opacity, selector);
+  const waitOpacity = (selector, value) => waitFor((selector, value) =>
+    getComputedStyle(document.querySelector(selector)).opacity === value, selector, value);
+  assert.equal(await opacity(nav + " .n"), "1");
+  const move = async selector => {
+    const point = await evaluate(selector => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }, selector);
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    return point;
+  };
+  await move(nav);
+  await waitOpacity(nav + " .n", "0");
+  await waitOpacity(refresh + " svg:first-child", "1");
+  const point = await move(refresh);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  }
+  await waitFor(() => window.finish && document.querySelector("#refresh").disabled);
+  assert.equal(await evaluate(() => document.querySelector("#title").textContent), "我的待办");
+  assert.ok(await evaluate(selector => {
+    const row = document.querySelector(selector).parentElement;
+    return row.getAttribute("aria-busy") === "true" &&
+      row.getAnimations({ subtree: true }).filter(a => a.effect.getTiming().iterations === Infinity).length >= 2;
+  }, nav));
+  const frames = await evaluate(selector => {
+    const bar = document.querySelector(selector).parentElement.querySelector(".nav-progress");
+    const fill = bar.getAnimations({ subtree: true }).find(a => a.transitionProperty === "width");
+    fill.pause();
+    return [0.02, 0.25, 0.95].map(fraction => {
+      fill.currentTime = fill.effect.getTiming().duration * fraction;
+      const style = getComputedStyle(bar, "::before");
+      return { width: parseFloat(style.width), radius: style.borderTopRightRadius, edge: style.borderRightWidth };
+    });
+  }, nav);
+  assert.ok(frames[0].width < frames[1].width && frames[1].width < frames[2].width);
+  for (const frame of frames) {
+    assert.equal(frame.radius, "0px");
+    assert.equal(frame.edge, "1px");
+  }
+  await evaluate(() => window.finish({ status: "ok", courses: [{
+    course: { name: "数学", termId: 22, courseId: 4 }, term: { exams: [{ id: 12, name: "测验", usedTryCount: 0 }] }
+  }] }));
+  await waitOpacity(refresh + " svg:last-child", "1");
+  await waitOpacity(nav + " .n", "1");
+  assert.equal(await evaluate(selector => document.querySelector(selector + " .n").textContent, nav), "1");
+  await move("#title");
+  await click(nav);
+  await evaluate(() => { delete window.finish; });
+  await click("#refresh");
+  await waitFor(() => window.finish);
+  await evaluate(() => window.finish({ status: "partial", message: "不完整" }));
+  await waitFor(() => !document.getElementById("refresh").disabled);
+  assert.equal(await opacity(refresh + " svg:last-child"), "0");
+  assert.equal(await evaluate(selector => document.querySelector(selector).ariaPressed, nav), "true");
+  assert.ok(await evaluate(() => document.querySelector("#platforms [data-platform=chaoxing] + .nav-refresh").hidden));
+  await click(refresh);
+  assert.equal(await evaluate(() => document.querySelector("#dialog[open] #dialogTitle")?.textContent), "中国大学 MOOC · 数据不完整");
+  assert.match(await evaluate(() => document.querySelector("#content").textContent), /不完整/);
+  await evaluate(() => { delete window.finish; });
+  await click("#retry-sync");
+  await waitFor(() => window.finish);
+  await evaluate(() => window.finish({ status: "error", message: "同步超时 <b>请稍后重试</b>" }));
+  await waitFor(() => !document.getElementById("refresh").disabled);
+  await waitOpacity(refresh + " .refresh-error", "1");
+  await move(refresh);
+  await waitFor(selector => document.querySelector(selector).parentElement.getAnimations().length === 0, nav);
+  assert.ok(await evaluate(selector => {
+    const row = document.querySelector(selector).parentElement;
+    return getComputedStyle(row).backgroundColor === "rgb(255, 244, 207)" &&
+      getComputedStyle(row.querySelector(".nav-name")).color === getComputedStyle(row.querySelector(".refresh-error")).color &&
+      getComputedStyle(row.querySelector(".n")).opacity === "0" && document.querySelector("#task-list .name").textContent === "测验";
+  }, nav));
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await evaluate(selector => { delete window.finish; document.querySelector(selector).focus(); }, refresh);
+  await press("Enter", 13);
+  assert.equal(await evaluate(() => document.querySelector("#dialogTitle").textContent), "中国大学 MOOC · 同步失败");
+  assert.match(await evaluate(() => document.querySelector("#content").textContent), /同步超时 <b>请稍后重试<\/b>/);
+  assert.equal(await evaluate(() => document.querySelector("#content b")), null);
+  await click("#retry-sync");
+  await waitFor(() => window.finish);
+  assert.equal(await opacity(refresh + " .refresh-error"), "0");
+  assert.equal(await evaluate(selector => document.querySelector(selector).parentElement.getAnimations({ subtree: true }).length, nav), 0);
+  await evaluate(() => window.finish({ status: "ok", courses: [] }));
+  await waitOpacity(refresh + " svg:last-child", "1");
+  assert.equal(await evaluate(selector => getComputedStyle(document.querySelector(selector + " .nav-name")).color, nav), "rgb(16, 75, 210)");
+  assert.equal(await evaluate(selector => document.querySelector(selector).getAttribute("aria-haspopup"), refresh), "false");
+  await evaluate(() => { chrome.permissions.contains = async () => false; });
+  await click("#refresh");
+  await waitFor(() => document.querySelector('#cards [data-platform="icourse163"] .not_connected'));
+  await click(refresh);
+  assert.match(await evaluate(() => document.querySelector("#dialog[open] #content")?.textContent || ""), /站点权限/);
 });
 
 test("refresh updates the existing row and keeps focus, partial reads preserve it", { skip, timeout: 15000 }, async t => {
