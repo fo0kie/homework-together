@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "课业待办",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "大学作业 ALL in one。",
   "icons": {
     "16": "icons/icon-16.png",
