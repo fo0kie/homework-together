@@ -61,13 +61,16 @@ test("update checks are manual, compare numeric versions and recover after failu
   const { page, navigate, waitFor, click, evaluate } = await openDashboard(t);
   await page("Page.addScriptToEvaluateOnNewDocument", { source: `
     const originalFetch = window.fetch;
+    chrome.permissions.request = async () => true;
     window.checks = 0;
     window.fetch = (url, options) => {
       if (url === "manifest.json") return Promise.resolve(Response.json({ version: "0.2.9" }));
-      if (url !== "https://api.github.com/repos/fo0kie/homework-together/releases/latest") return originalFetch(url, options);
+      if (url !== "https://github.com/fo0kie/homework-together/releases/latest") return originalFetch(url, options);
       window.checks++;
       return new Promise(resolve => {
-        window.finishCheck = (tag_name, status) => resolve(Response.json({ tag_name }, { status }));
+        window.finishCheck = (tag, status) => resolve({
+          ok: status === 200, status, url: "https://github.com/fo0kie/homework-together/releases/tag/" + tag
+        });
       });
     };
   ` });
@@ -97,20 +100,22 @@ test("update checks are manual, compare numeric versions and recover after failu
   assert.match(await check("v1.0.0"), /v1\.0\.0/);
 });
 
-test("a timed-out update check can use the official release redirect with explicit permission", { skip, timeout: 15000 }, async t => {
+test("update checks ask for GitHub access before any request and stop on denial", { skip, timeout: 15000 }, async t => {
   const { page, navigate, waitFor, click, evaluate } = await openDashboard(t);
   await page("Page.addScriptToEvaluateOnNewDocument", { source: `
     const originalFetch = window.fetch;
     window.fetch = async (url, options) => {
       if (url === "manifest.json") return Response.json({ version: "0.2.9" });
-      if (url.startsWith("https://api.github.com/")) throw new DOMException("Timeout", "TimeoutError");
+      if (url.startsWith("https://")) window.requests.push(url);
+      if (url.startsWith("https://api.github.com/")) throw new Error("Unexpected API request");
       if (url === "https://github.com/fo0kie/homework-together/releases/latest") {
         if (!window.granted || options.method !== "HEAD" || options.credentials !== "omit") throw new Error("Unexpected request");
+        if (!window.releaseUrl) throw new DOMException("Timeout", "TimeoutError");
         return { ok: true, url: window.releaseUrl };
       }
       return originalFetch(url, options);
     };
-    chrome.permissions.contains = async ({origins}) => origins[0] === "https://github.com/*" && !!window.granted;
+    window.requests = [];
     chrome.permissions.request = async ({origins}) => {
       window.requested = origins;
       return window.granted = !!window.allow;
@@ -120,24 +125,23 @@ test("a timed-out update check can use the official release redirect with explic
   await waitFor(() => document.getElementById("version")?.textContent === "v0.2.9");
   await click("#mobile [data-about]");
   const result = () => evaluate(() => document.querySelector("#update-result").textContent);
-  const check = async selector => {
-    await click(selector);
+  const check = async () => {
+    await click("#check-update");
     await waitFor(() => !document.querySelector("#check-update").disabled);
   };
-  await check("#check-update");
-  assert.match(await result(), /超时/);
   assert.equal(await evaluate(() => window.requested), undefined);
-  await check("#update-result button");
+  await check();
+  assert.deepEqual(await evaluate(() => window.requests), []);
   assert.deepEqual(await evaluate(() => window.requested), ["https://github.com/*"]);
   assert.match(await result(), /未授权/);
-  await evaluate(() => {
-    window.allow = true;
-    window.releaseUrl = "https://github.com/fo0kie/homework-together/releases/tag/v0.2.10";
-  });
-  await check("#update-result button");
+  await evaluate(() => { window.allow = true; });
+  await check();
+  assert.match(await result(), /超时/);
+  await evaluate(() => { window.releaseUrl = "https://github.com/fo0kie/homework-together/releases/tag/v0.2.10"; });
+  await check();
   assert.match(await result(), /发现新版本 v0\.2\.10/);
   await evaluate(() => { window.releaseUrl = "https://github.com/another/repo/releases/tag/v9.9.9"; });
-  await check("#check-update");
+  await check();
   assert.doesNotMatch(await result(), /发现新版本|已是最新/);
   assert.equal(await evaluate(() => document.querySelector("#update-result a").href),
     "https://github.com/fo0kie/homework-together/releases/latest");

@@ -734,14 +734,12 @@ function compareVersions(latest, current) {
   return 0;
 }
 
-const repository = "fo0kie/homework-together";
-const releases = "https://github.com/" + repository + "/releases";
+const releases = "https://github.com/fo0kie/homework-together/releases";
 const githubAccess = { origins: ["https://github.com/*"] };
 
-async function latestReleaseTag(useWebsite) {
-  const url = useWebsite ? releases + "/latest" : "https://api.github.com/repos/" + repository + "/releases/latest";
-  const response = await fetch(url, {
-    method: useWebsite ? "HEAD" : "GET", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(6000)
+async function latestReleaseTag() {
+  const response = await fetch(releases + "/latest", {
+    method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(6000)
   });
   if (response.status === 429 || (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")) {
     throw new Error("GitHub 请求过多，请稍后再试");
@@ -750,14 +748,12 @@ async function latestReleaseTag(useWebsite) {
 
   // The public release page redirects to the tag without requiring an API request.
   const prefix = releases + "/tag/";
-  const tag = useWebsite
-    ? (response.url.startsWith(prefix) && response.url.slice(prefix.length))
-    : (await response.json()).tag_name;
+  const tag = response.url.startsWith(prefix) && response.url.slice(prefix.length);
   if (!/^v\d+(?:\.\d+){0,3}$/.test(tag)) throw new Error("无法识别正式版版本号");
   return tag;
 }
 
-async function checkForUpdate(requestAccess = false) {
+async function checkForUpdate() {
   const button = $("check-update");
   const label = button.querySelector("span");
   const result = $("update-result");
@@ -765,11 +761,9 @@ async function checkForUpdate(requestAccess = false) {
   button.disabled = true;
   button.classList.add("busy");
   label.textContent = "检查中…";
-  let useWebsite = false;
   try {
-    useWebsite = requestAccess ? await chrome.permissions.request(githubAccess) : await chrome.permissions.contains(githubAccess);
-    if (requestAccess && !useWebsite) throw new Error("未授权访问 GitHub 网页");
-    const tag = await latestReleaseTag(useWebsite);
+    if (!await chrome.permissions.request(githubAccess)) throw new Error("未授权访问 GitHub 网页");
+    const tag = await latestReleaseTag();
     const comparison = compareVersions(tag.slice(1), currentVersion);
     if (comparison > 0) {
       result.append("发现新版本 " + tag + "　", link("前往下载 ↗", releases + "/tag/" + tag, "link"));
@@ -778,15 +772,8 @@ async function checkForUpdate(requestAccess = false) {
     }
   } catch (error) {
     const reason = error.name === "TimeoutError" ? "连接 GitHub 超时" :
-      error instanceof TypeError ? "无法连接 GitHub" :
-      error instanceof SyntaxError ? "无法解析 GitHub 响应" : error.message;
-    result.append(reason, make("br"));
-    if (!useWebsite) {
-      const retry = make("button", "授权 GitHub 网页重试", "link");
-      retry.onclick = () => checkForUpdate(true);
-      result.append(retry, "　");
-    }
-    result.append(link("查看发布页 ↗", releases + "/latest", "link"));
+      error instanceof TypeError ? "无法连接 GitHub" : error.message;
+    result.append(reason, make("br"), link("查看发布页 ↗", releases + "/latest", "link"));
   } finally {
     button.disabled = false;
     button.classList.remove("busy");
@@ -799,7 +786,7 @@ function showAbout() {
   const content = $("about-template").content.cloneNode(true);
   showDialog("关于课业待办", content);
   $("check-update").prepend(icon("sync"));
-  $("check-update").onclick = () => checkForUpdate();
+  $("check-update").onclick = checkForUpdate;
   displayVersion();
 }
 
