@@ -67,6 +67,7 @@ test("render release screenshots from the unpacked extension", { timeout: 60000 
 
   await capture("dashboard-landscape.png");
   await resize(390, 844);
+  await waitFor(() => document.querySelector("#mobile #mode + #mobileManage") || !chrome.sidePanel?.close);
   await capture("dashboard-portrait.png");
   await resize(1440, 900);
   await click("#syncInfo");

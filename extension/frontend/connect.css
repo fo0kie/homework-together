@@ -169,8 +169,6 @@ pre {
 body.config #mobile #mode { display: none; }
 #board .heading .tools:not(:has(#mode)) { grid-template-columns: auto; }
 @media (max-width: 680px) {
-  #mode { width: 34px; }
-  #board .heading:has(#mode) h1 { padding-right: 141px; }
   #board .heading .tools { gap: 6px; }
 }
 #mode:disabled { opacity: .45; cursor: not-allowed; }

@@ -46,7 +46,7 @@ async function transfer(windowId, target, state) {
   throw new Error("目标看板未就绪，已保留当前页面。");
 }
 
-export async function setupDisplay({ notify, busy, setSwitching, capture, restore }) {
+export async function setupDisplay({ narrow, notify, busy, setSwitching, capture, restore }) {
   const showSync = $("showSync");
   function displayTime(show) {
     showSync.checked = show;
@@ -106,15 +106,12 @@ export async function setupDisplay({ notify, busy, setSwitching, capture, restor
   });
 
   const mode = $("mode");
-  if (!tab) {
-    const compact = matchMedia("(max-width: 1010px)");
-    const positionMode = () => {
-      mode.className = compact.matches ? "square" : "btn";
-      $(compact.matches ? "mobileManage" : "refresh").before(mode);
-    };
-    positionMode();
-    compact.addEventListener("change", positionMode);
+  function positionMode() {
+    mode.className = narrow.matches ? "square" : "btn";
+    $(narrow.matches ? "mobileManage" : "refresh").before(mode);
   }
+  positionMode();
+  narrow.addEventListener("change", positionMode);
   mode.hidden = false;
   mode.ariaLabel = tab ? "切换到侧栏" : "切换到完整看板";
   if (!mode.disabled) mode.title = mode.ariaLabel;

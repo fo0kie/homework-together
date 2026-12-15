@@ -1285,6 +1285,13 @@ test("native side panel transfers the view both ways and preserves the last brow
   const entering = () => document.querySelector("#board").getAnimations().some(animation =>
     animation.effect.getTiming().duration === 600 && animation.effect.getKeyframes()[0].translate === "32px");
   assert.equal(await evaluate(entering), false);
+  for (const width of [1010, 390, 320, 1011, 1440]) {
+    await resize(width, 900);
+    await waitFor(id => document.querySelector("#mode").nextElementSibling.id === id,
+      width <= 1010 ? "mobileManage" : "refresh");
+    assert.equal(await evaluate(() => document.querySelector("#mode").ariaLabel), "切换到侧栏");
+    assert.equal(await evaluate(() => document.querySelector("#search").value), "数学");
+  }
   const original = (await send("Target.getTargets")).targetInfos.find(item => item.url === url);
   await pointerClick("#mode");
   const panel = await replacement(original.targetId);

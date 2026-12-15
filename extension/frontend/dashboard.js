@@ -928,7 +928,7 @@ async function loadDashboard() {
 try {
   await loadDashboard();
   setupDisplay({
-    notify,
+    narrow, notify,
     busy: () => switching || saving.size > 0 || platforms.some(p => states.get(p.id).busy),
     setSwitching(value) {
       switching = value;
