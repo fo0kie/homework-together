@@ -10,7 +10,7 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["scripting", "storage"],
+  "permissions": ["scripting", "storage", "sidePanel"],
   "optional_host_permissions": [
     "https://mooc1-api.chaoxing.com/*",
     "https://mobilelearn.chaoxing.com/*",
@@ -27,6 +27,7 @@
     "https://onlineexamh5new.zhihuishu.com/*",
     "https://*/*"
   ],
+  "side_panel": { "default_path": "dashboard.html" },
   "action": {
     "default_title": "打开课业待办",
     "default_icon": {

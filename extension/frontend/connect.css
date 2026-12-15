@@ -156,3 +156,81 @@ pre {
 .sample .platform-card { pointer-events: none; }
 .controls .site { color: var(--ink); }
 #connect-site { float: right; font-size: 12px; text-decoration: none; }
+
+/* 看板模式与设置导航 */
+#board .heading .tools { display: grid; grid-template-columns: auto auto; gap: 9px 10px; }
+#syncInfo { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
+#mode { width: 38px; padding: 0; color: var(--secondary); }
+#mode:hover { color: var(--blue); }
+#mobile:has(#mode) { position: relative; }
+#mobile:has(#mode) .brand { position: absolute; left: 50%; translate: -50% 0; }
+#mobile #mode { width: 34px; margin-left: auto; margin-right: 4px; }
+#mobile #mode svg { width: 21px; height: 21px; stroke-width: 2.1; }
+body.config #mobile #mode { display: none; }
+#board .heading .tools:not(:has(#mode)) { grid-template-columns: auto; }
+@media (max-width: 680px) {
+  #mode { width: 34px; }
+  #board .heading:has(#mode) h1 { padding-right: 141px; }
+  #board .heading .tools { gap: 6px; }
+}
+#mode:disabled { opacity: .45; cursor: not-allowed; }
+body.config #rail > :is(#views, .section, #platforms, .rail-end) { display: none; }
+#preferencesNav, #compactNav { position: relative; isolation: isolate; }
+#preferencesNav { display: none; gap: 3px; }
+body.config #preferencesNav { display: grid; }
+#preferencesNav .nav { margin: 0; }
+#preferencesNav::before, #compactNav::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: #e4edff;
+  border-radius: 7px;
+  inset: 0 0 auto;
+  height: 44px;
+  transform: translateY(calc(var(--section, 0) * 47px));
+  transition: transform .38s var(--ease);
+}
+#compactNav::before { inset: 4px auto 4px 4px; height: auto; width: calc((100% - 8px) / 3); transform: translateX(calc(var(--section, 0) * 100%)); }
+#manager.changing :is(#preferences, #cards, #aboutPage):not([hidden]) { animation: section-in .38s var(--ease); }
+@keyframes section-in { from { opacity: 0; translate: var(--offset) 0; } }
+#preferencesNav .nav[aria-current=page], #compactNav [aria-current=page] { background: transparent; color: var(--blue); font-weight: 600; }
+#compactNav { display: none; }
+#preferences, #aboutPage { margin-top: 42px; max-width: 760px; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 22px 0; border-top: 1px solid var(--rule); font-size: 16px; font-weight: 500; }
+.setting small, #aboutPage p { display: block; font-size: 14px; color: var(--secondary); font-weight: 400; margin-top: 6px; }
+.setting > :last-child { flex: none; font-size: 14px; }
+#preferences #launchMode { min-height: 36px; padding-inline: 10px; color: var(--blue); font-weight: 500; }
+#preferences input { appearance: none; width: 40px; height: 24px; border-radius: 14px; padding: 3px; margin: 0; background: #cbd1da; border: 0; cursor: pointer; }
+#preferences input:checked { background: var(--accent); }
+#preferences input:before { content: ""; display: block; width: 18px; height: 18px; background: white; border-radius: 50%; }
+#preferences input:checked:before { transform: translateX(16px); }
+.identityBlock { display: flex; align-items: center; gap: 18px; }
+.identityBlock strong { font-size: 24px; letter-spacing: -.6px; }
+.identityBlock span { display: block; color: var(--muted); }
+#aboutPage .about-buttons { margin-top: 24px; padding-bottom: 28px; border-bottom: 1px solid var(--rule); max-width: 320px; }
+#aboutPage #update-result { text-align: left; }
+@media (max-width: 1010px) {
+  #compactNav { display: flex; background: var(--pale); padding: 4px; border-radius: 9px; margin-top: 24px; }
+  #compactNav button { flex: 1; justify-content: center; margin: 0; padding: 0; font-size: 13px; min-height: 34px; border-radius: 6px; }
+  #compactNav svg { display: none; }
+  #preferences, #aboutPage { margin-top: 24px; }
+  .setting { font-size: 15px; }
+  .setting small { font-size: 13px; }
+}
+#cards .platform-card { position: relative; isolation: isolate; }
+#cards .platform-card[aria-busy=true] { background: #eef4ff; border-color: #b6ceff; }
+#cards .platform-card[aria-busy=true]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, #1555ec12 30%, #ffffff99 50%, #1555ec12 70%) 100% 0 / 240% 100%;
+  animation: card-fill 1.2s var(--ease) both, refresh-glow 1.65s linear infinite;
+}
+@keyframes card-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 10% 0 0); } }
+#cards .refreshed { animation: refresh-flash .95s var(--ease); }
+#cards .sync-failed { animation: card-warning .95s var(--ease); }
+@keyframes card-warning { from { background: #fff0c4; } }
+#cards .controls .busy svg { display: inline-block; }

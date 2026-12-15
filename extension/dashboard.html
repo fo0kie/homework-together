@@ -13,12 +13,17 @@
   <body>
     <aside id="rail" aria-label="看板导航">
       <div class="rail-brand">
-        <button type="button" class="brand" data-about aria-haspopup="dialog" aria-label="关于课业待办" title="关于课业待办">
+        <button type="button" class="brand" data-about aria-controls="aboutPage" aria-label="关于课业待办" title="关于课业待办">
           <i data-icon="logo"></i>
           课业待办
         </button>
         <button id="closeNav" class="square" aria-label="收起导航"><i data-icon="x"></i></button>
       </div>
+      <nav id="preferencesNav" aria-label="设置导航">
+        <button class="nav" data-section="preferences"><i data-icon="sliders"></i>设置</button>
+        <button class="nav" data-section="cards"><i data-icon="list"></i>平台管理</button>
+        <button class="nav" data-section="aboutPage"><i data-icon="info"></i>关于</button>
+      </nav>
       <nav id="views" aria-label="任务视图">
         <button class="nav" data-view="all">
           <i data-icon="list"></i>
@@ -41,7 +46,7 @@
       <div class="rail-end">
         <button class="nav" id="manage" aria-controls="manager" aria-pressed="false">
           <i data-icon="sliders"></i>
-          平台管理
+          设置
         </button>
         <div class="meta">
           本地存储
@@ -53,11 +58,11 @@
     <main id="main">
       <div id="mobile" class="page">
         <button class="square" id="menu" aria-label="打开导航" aria-expanded="false" aria-controls="rail"><i data-icon="menu"></i></button>
-        <button type="button" class="brand" data-about aria-haspopup="dialog" aria-label="关于课业待办" title="关于课业待办">
+        <button type="button" class="brand" data-about aria-controls="aboutPage" aria-label="关于课业待办" title="关于课业待办">
           <i data-icon="logo"></i>
           课业待办
         </button>
-        <button class="square" id="mobileManage" aria-label="平台管理" aria-controls="manager" aria-pressed="false">
+        <button class="square" id="mobileManage" aria-label="设置" aria-controls="manager" aria-pressed="false">
           <i data-icon="sliders"></i>
         </button>
       </div>
@@ -73,11 +78,12 @@
                 </div>
               </div>
               <div class="tools">
-                <button class="meta" id="syncInfo" title="查看同步详情"></button>
+                <button class="btn" id="mode" hidden></button>
                 <button class="btn primary" id="refresh">
                   <i data-icon="sync"></i>
                   <span>刷新全部</span>
                 </button>
+                <button class="meta" id="syncInfo" title="查看同步详情"></button>
               </div>
             </header>
             <section aria-label="任务清单">
@@ -150,16 +156,47 @@
                 <p id="managerNote" role="status"></p>
               </div>
               <div class="tools">
-                <button class="btn" id="backToTasks" aria-label="返回待办">
-                  <i data-icon="asc"></i>
-                  <span>返回待办</span>
-                </button>
                 <button class="btn primary" id="syncAll">
                   <i data-icon="sync"></i>
                   <span>刷新全部</span>
                 </button>
+                <button class="btn" id="backToTasks" aria-label="返回待办">
+                  <i data-icon="asc"></i>
+                  <span>返回待办</span>
+                </button>
               </div>
             </header>
+            <nav id="compactNav" aria-label="设置导航"></nav>
+            <section id="preferences" hidden>
+              <div class="setting">
+                <div><label for="launchMode">点击插件图标</label><small>从浏览器工具栏打开课业待办时使用此模式。</small></div>
+                <select id="launchMode">
+                  <option value="full">完整看板</option>
+                  <option value="panel">侧栏</option>
+                </select>
+              </div>
+              <label class="setting"><span>显示同步时间<small>在宽屏看板的刷新按钮下方显示上次同步时间。</small></span><input id="showSync" type="checkbox" role="switch" checked></label>
+            </section>
+            <section id="aboutPage" hidden>
+              <div class="identityBlock">
+                <img class="about-logo" src="icons/icon-128.png" width="66" height="66" alt="">
+                <div><strong>课业待办</strong><span data-version></span></div>
+              </div>
+              <p>在同一个看板查看各平台的作业、考试和截止时间。</p>
+              <div class="about-buttons">
+                <a class="btn" href="https://github.com/fo0kie/homework-together" target="_blank" rel="noopener noreferrer">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+                  </svg>
+                  查看项目
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+                </a>
+                <button class="btn primary" type="button" id="check-update">
+                  <span>检查更新</span>
+                </button>
+              </div>
+              <p id="update-result" role="status"></p>
+            </section>
             <div id="cards">
               <button class="add" id="addPlatform">
                 <span>＋ 接入新平台</span>
@@ -182,26 +219,6 @@
       <span id="message"></span>
       <button id="undo" hidden>撤销</button>
     </div>
-    <template id="about-template">
-      <div class="about">
-        <img class="about-logo" src="icons/icon-128.png" width="108" height="108" alt="">
-        <strong class="about-name">课业待办</strong>
-        <span data-version></span>
-        <div class="about-buttons">
-          <a class="btn" href="https://github.com/fo0kie/homework-together" target="_blank" rel="noopener noreferrer">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
-            </svg>
-            查看项目
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
-          </a>
-          <button class="btn primary" type="button" id="check-update">
-            <span>检查更新</span>
-          </button>
-        </div>
-        <p id="update-result" role="status"></p>
-      </div>
-    </template>
     <template id="editor-template">
       <form id="platform-form">
         <div class="edit-grid">

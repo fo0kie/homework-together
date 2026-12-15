@@ -25,29 +25,29 @@ test("the brand opens plugin details from the sidebar, mobile header and drawer"
   const sidebar = "#rail [data-about]";
   const mobile = "#mobile [data-about]";
   const checkAbout = async () => {
-    await waitFor(() => document.querySelector("#dialog[open] [data-version]")?.textContent);
+    await waitFor(() => document.querySelector("#aboutPage:not([hidden]) [data-version]")?.textContent);
     assert.ok(await evaluate(() => {
-      const dialog = document.querySelector("#dialog");
-      return dialog.querySelector("#dialogTitle").textContent === "关于课业待办" &&
-        dialog.querySelector("[data-version]").textContent === document.querySelector("#version").textContent &&
-        !dialog.querySelector("dl") && dialog.querySelector(".about-logo")?.width >= 96 &&
-        dialog.querySelector("#check-update").offsetTop === dialog.querySelector("a").offsetTop &&
-        dialog.querySelector('a[href="https://github.com/fo0kie/homework-together"]')?.target === "_blank" &&
-        dialog.scrollWidth === dialog.clientWidth && document.activeElement.id === "closeDialog";
+      const about = document.querySelector("#aboutPage");
+      return document.querySelector("#managerTitle").textContent === "关于" &&
+        about.querySelector("[data-version]").textContent === document.querySelector("#version").textContent &&
+        about.querySelector(".about-logo").width === 66 &&
+        about.querySelector("#check-update").offsetTop === about.querySelector("a").offsetTop &&
+        about.querySelector('a[href="https://github.com/fo0kie/homework-together"]')?.target === "_blank" &&
+        about.scrollWidth === about.clientWidth;
     }));
   };
 
   await pointerClick(sidebar + " svg");
   await checkAbout();
   await press("Escape", 27);
-  assert.ok(await evaluate(selector => document.activeElement.matches(selector), sidebar));
+  assert.ok(await evaluate(() => document.activeElement.id === "manage"));
 
   await resize(320, 640);
   await click("#mobileManage");
   await evaluate(selector => document.querySelector(selector).focus(), mobile);
   await press("Enter", 13);
   await checkAbout();
-  await click("#closeDialog");
+  await click('#compactNav [data-section="preferences"]');
   assert.ok(await evaluate(() => !document.getElementById("manager").inert));
 
   await click("#menu");
@@ -436,6 +436,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.equal((await visibleTasks())[0], "later");
 
   await click("#mobileManage");
+  await click('#compactNav [data-section="cards"]');
   await click('#cards [data-platform="chaoxing"] [data-act="access"]');
   await click("#confirm");
   assert.equal(await evaluate(() => window.requestedOrigin), "https://mobilelearn.chaoxing.com/*");
@@ -444,7 +445,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.equal((await visibleTasks()).includes("urgent"), false);
   await evaluate(() => { window.refreshError = "模拟读取失败"; });
   await click('#cards [data-platform="icourse163"] [data-act=refresh]');
-  await waitFor(() => document.querySelector('#cards [data-platform="icourse163"] .meta.error'));
+  await waitFor(() => document.querySelector('#cards [data-platform="icourse163"].sync-failed .meta.error'));
   assert.equal(await read('#cards [data-platform="icourse163"] p.warning'), "模拟读取失败");
   await click(".rain details summary");
   await evaluate(() => {
@@ -656,6 +657,8 @@ test("the connection form registers a platform and its page adapter supplies das
   await waitFor(() => document.querySelector("#cards article"));
   await pointerClick("#mobileManage");
   await waitFor(() => !document.querySelector("#manager").getAnimations().length);
+  await pointerClick('#compactNav [data-section="cards"]');
+  await waitFor(() => !document.querySelector("#cards").getAnimations().length);
   await pointerClick("#addPlatform");
   await waitFor(() => document.getElementById("save-platform")?.disabled === false);
   assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
@@ -872,6 +875,7 @@ test("the connection form registers a platform and its page adapter supplies das
 
   const builtIn = '#cards [data-platform="chaoxing"]';
   await click("#mobileManage");
+  await click('#compactNav [data-section="cards"]');
   await click(builtIn + " .identity");
   await waitFor(() => document.getElementById("save-platform")?.disabled === false);
   assert.equal(await evaluate(() => document.querySelector("#sampleCard .identity").textContent), "学习通");
@@ -930,6 +934,7 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.equal(await evaluate(selector => document.querySelector(selector + " [data-act=refresh]").disabled, card), true);
   await evaluate(() => { window.acceptPermission = true; });
   await click("#mobileManage");
+  await click('#compactNav [data-section="cards"]');
   await click(connect);
   await click("#confirm");
   await waitFor(url => window.openedSite === url, loginUrl);
@@ -1075,6 +1080,7 @@ test("search, course, metrics and multi-sort survive sliding panels and keyboard
   assert.equal(await evaluate(() => document.activeElement.id), "menu");
   await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await click("#mobileManage");
+  await click('#compactNav [data-section="cards"]');
   assert.equal(await evaluate(() => document.querySelector("#manager").getAnimations().length), 0);
   await click("#addPlatform");
   await click("#cancel");
@@ -1116,6 +1122,7 @@ test("sidebar refresh is independent of filtering and only confirms a complete s
     await page("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
   }
   await waitFor(() => window.finish && document.querySelector("#refresh").disabled);
+  assert.ok(await evaluate(() => document.querySelector("#mode").disabled));
   assert.equal(await evaluate(() => document.querySelector("#title").textContent), "我的待办");
   assert.ok(await evaluate(selector => {
     const row = document.querySelector(selector).parentElement;
@@ -1229,4 +1236,111 @@ test("refresh updates the existing row and keeps focus, partial reads preserve i
   await refresh({ status: "partial", message: "不完整" });
   assert.ok(await evaluate(() => document.querySelector("#task-list tr") === window.original &&
     document.querySelector('#cards [data-platform="icourse163"] .note').textContent.includes("显示旧数据")));
+});
+
+test("native side panel transfers the view both ways and preserves the last browser window", { skip, timeout: 20000 }, async t => {
+  const { send, navigate, evaluate, click, pointerClick, waitFor, resize } = await openDashboard(t);
+  await resize(1440, 900);
+  await navigate();
+  if (!await evaluate(() => Boolean(chrome.sidePanel?.close))) return t.skip("Requires sidePanel.close");
+  await waitFor(() => document.querySelector("#mode")?.ariaLabel === "切换到侧栏");
+  const url = await evaluate(() => location.href);
+  await click("#manage");
+  await click("#showSync");
+  await evaluate(() => {
+    const select = document.querySelector("#launchMode");
+    select.value = "panel";
+    select.dispatchEvent(new Event("change"));
+  });
+  await waitFor(async () => (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick);
+  await click("#backToTasks");
+  await click('[data-view="today"]');
+  await evaluate(() => {
+    document.querySelector("#search").value = "数学";
+    document.querySelector("#search").dispatchEvent(new Event("input"));
+  });
+
+  // Switching destroys the previous target, so attach to the replacement.
+  async function replacement(previous, allowOverlap = false) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { targetInfos } = await send("Target.getTargets");
+      const dashboards = targetInfos.filter(item => item.type === "page" && item.url === url &&
+        (!allowOverlap || item.targetId !== previous));
+      if (dashboards.length === 1 && dashboards[0].targetId !== previous) {
+        const { targetId } = dashboards[0];
+        const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+        const run = async fn => {
+          const { result, exceptionDetails } = await send("Runtime.evaluate", {
+            expression: `(${fn})()`, returnByValue: true, awaitPromise: true, userGesture: true
+          }, sessionId);
+          assert.ok(!exceptionDetails, exceptionDetails?.text);
+          return result.value;
+        };
+        return { targetId, run };
+      }
+      await delay(80);
+    }
+    assert.fail("The previous dashboard did not close after the transfer");
+  }
+  const entering = () => document.querySelector("#board").getAnimations().some(animation =>
+    animation.effect.getTiming().duration === 600 && animation.effect.getKeyframes()[0].translate === "32px");
+  assert.equal(await evaluate(entering), false);
+  const original = (await send("Target.getTargets")).targetInfos.find(item => item.url === url);
+  await pointerClick("#mode");
+  const panel = await replacement(original.targetId);
+  const read = () => [
+    document.querySelector("#mode").ariaLabel, document.querySelector("#search").value,
+    document.querySelector("#title").textContent, document.querySelector("#launchMode").value,
+    document.querySelector("#syncInfo").hidden
+  ];
+  assert.deepEqual(await panel.run(read), ["切换到完整看板", "数学", "今日截止", "panel", true]);
+  assert.equal(await panel.run(entering), false);
+  assert.ok(await panel.run(() => {
+    const button = document.querySelector("#mode");
+    const brand = document.querySelector("#mobile .brand").getBoundingClientRect();
+    const icon = getComputedStyle(button.querySelector("svg"));
+    return button.nextElementSibling.id === "mobileManage" && getComputedStyle(button).borderWidth === "0px" &&
+      icon.width === "21px" && parseFloat(icon.strokeWidth) > 2 &&
+      brand.right < button.getBoundingClientRect().left && Math.abs(brand.x + brand.width / 2 - innerWidth / 2) < 1;
+  }));
+  const existing = await panel.run(async () => {
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    if (!tabs.length) throw new Error("Missing replacement tab");
+    const tab = await chrome.tabs.create({ url: location.href, active: false });
+    while ((await chrome.tabs.get(tab.id)).status !== "complete") await new Promise(resolve => setTimeout(resolve, 25));
+    return tab.id;
+  });
+  // The return animation starts before the browser finishes closing its sidebar.
+  const destination = await replacement(panel.targetId, true);
+  await destination.run(() => {
+    document.addEventListener("visibilitychange", () => requestAnimationFrame(() => {
+      const slide = document.querySelector("#board").getAnimations().find(a => a.effect.getKeyframes()[0].translate);
+      window.firstFrame = [
+        slide?.playState, slide?.effect.getTiming().duration,
+        document.documentElement.getAnimations()[0]?.effect.getKeyframes().map(frame => frame.filter)
+      ];
+    }), { once: true });
+  });
+  const departure = await panel.run(() => {
+    document.querySelector("#mode").click();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+    return new Promise(resolve => {
+      function sample() {
+        const animation = document.documentElement.getAnimations()[0];
+        if (animation) resolve(animation.effect.getKeyframes().map(frame => frame.filter));
+        else requestAnimationFrame(sample);
+      }
+      sample();
+    });
+  });
+  if (departure) assert.deepEqual(departure, ["blur(0px)", "blur(8px)"]);
+  const full = await replacement(panel.targetId);
+  if (departure) {
+    assert.deepEqual(await full.run(() => window.firstFrame), ["running", 600, ["blur(8px)", "blur(0px)"]]);
+    await full.run(() => Promise.all(document.querySelector("#board").getAnimations().map(a => a.finished)).then(() => true));
+    assert.equal(await full.run(entering), false);
+  }
+  assert.deepEqual(await full.run(read), ["切换到侧栏", "数学", "今日截止", "panel", true]);
+  assert.equal(await full.run(async () => (await chrome.tabs.getCurrent()).id), existing);
+  assert.equal(await full.run(() => scrollY), 0);
 });

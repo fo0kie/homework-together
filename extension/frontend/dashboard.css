@@ -337,17 +337,6 @@ dialog::backdrop { background: #101d3338; }
 .drawer-title { gap: 15px; margin-bottom: 18px; }
 .drawer-title h2 { font-size: 21px; letter-spacing: -0.35px; }
 .drawer-title .square { margin-right: -5px; }
-#dialog:has(.about) {
-  width: min(376px, calc(100% - 32px));
-  padding: 30px 24px 24px;
-}
-#dialog:has(.about) .drawer-title { position: absolute; top: 12px; right: 12px; margin: 0; }
-#dialog:has(.about) #dialogTitle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#dialog:has(.about) #closeDialog { margin: 0; }
-.about { display: flex; flex-direction: column; align-items: center; }
-.about-logo { display: block; }
-.about-name { margin-top: 10px; font-size: 24px; line-height: 1.3; letter-spacing: -0.6px; }
-.about [data-version] { margin-top: 5px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .about-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; margin-top: 32px; }
 .about-buttons .btn { font-size: 14px; min-height: 40px; gap: 7px; padding-inline: 8px; transition: background-color .16s, transform .16s var(--ease); }
 .about-buttons svg { width: 16px; height: 16px; stroke-width: 2; }
@@ -487,9 +476,6 @@ dt { color: var(--muted); }
   .source { gap: 5px; }
 }
 @media (max-width: 380px) {
-  #dialog:has(.about) { padding: 26px 16px 18px; }
-  .about-logo { width: 96px; height: 96px; }
-  .about-name { font-size: 22px; }
   .about-buttons { margin-top: 26px; gap: 8px; }
   .about-buttons .btn { font-size: 13px; gap: 5px; }
   :root { --gap: 13px; }

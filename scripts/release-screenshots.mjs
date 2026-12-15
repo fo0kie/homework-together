@@ -69,7 +69,7 @@ test("render release screenshots from the unpacked extension", { timeout: 60000 
   await resize(390, 844);
   await capture("dashboard-portrait.png");
   await resize(1440, 900);
-  await click("#manage");
+  await click("#syncInfo");
   await waitFor(() => !document.querySelector("#manager").inert);
   await capture("platforms.png");
   await click('#cards [data-platform="chaoxing"] .identity');

@@ -7,6 +7,7 @@ import { formatDate, platformCard, platformCardView } from "./platform-card.js";
 import { platformColor, platformIcon } from "./platform-icon.js";
 import { editPlatform } from "./connect.js";
 import { taskRows, taskDetails, todayLabel, paintRows } from "./task-list.js";
+import { setupDisplay } from "./display.js";
 import { $, make, icon, link, showDialog } from "./ui.js";
 
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -26,6 +27,7 @@ let selectedPlatform = "";
 let selectedCourse = "";
 let metric = "all";
 let taskSort;
+let switching = false;
 let rows = new Map();
 let undoTask;
 let toastTimer;
@@ -455,7 +457,11 @@ function renderPlatform(platform, refreshed = false) {
   }
 
   const card = platformCard(platform, cardState(platform.id));
+  card.setAttribute("aria-busy", Boolean(state.refreshing));
   const old = cardFor(platform.id);
+  if (old?.getAttribute("aria-busy") === "true" && (refreshed || failed) && !$("cards").hidden) {
+    card.classList.add(refreshed ? "refreshed" : "sync-failed");
+  }
   if (!old) {
     $("addPlatform").before(card);
     return;
@@ -471,7 +477,7 @@ function renderPlatform(platform, refreshed = false) {
 
 async function loadPlatforms(id) {
   const list = await createPlatforms(region, schoolIds[region] || "");
-  const targets = list.filter(p => !states.has(p.id) || p.id === id);
+  const targets = list.filter(p => !id || !states.has(p.id) || p.id === id);
   await Promise.all(targets.map(async p => states.set(p.id, await p.loadState())));
   platforms = list;
   for (const platform of targets) {
@@ -502,6 +508,8 @@ function canRefresh(platform) {
 function renderSync() {
   const all = platforms.map(p => states.get(p.id));
   const busy = all.some(s => s.refreshing);
+  $("mode").disabled = busy || switching;
+  $("mode").title = busy ? "同步完成后可切换" : $("mode").ariaLabel || "";
   const trouble = all.filter(state => {
     const view = platformCardView(state);
     return view.warning || view.courseTasksWarning;
@@ -532,6 +540,7 @@ function clearPlatformSession(id) {
 }
 
 async function refreshPlatforms(candidates) {
+  if (switching) return;
   const targets = candidates.filter(canRefresh);
   if (!targets.length) return;
   await Promise.all(targets.map(async platform => {
@@ -695,7 +704,32 @@ function setNav(open) {
   else if (narrow.matches) $("menu").focus();
 }
 
-function switchPanel(managing) {
+const sections = [...$("preferencesNav").children];
+$("compactNav").append(...sections.map(button => button.cloneNode(true)));
+for (const nav of [$("preferencesNav"), $("compactNav")]) {
+  nav.onclick = event => {
+    const button = event.target.closest("[data-section]");
+    if (button) switchPanel(true, button.dataset.section);
+  };
+}
+
+function switchPanel(managing, section = "cards") {
+  const entering = $("manager").inert;
+  document.body.classList.toggle("config", managing);
+  if (managing) {
+    const index = sections.findIndex(button => button.dataset.section === section);
+    const previous = sections.findIndex(button => !$(button.dataset.section).hidden);
+    $("manager").classList.toggle("changing", !entering && previous !== index);
+    $("manager").style.setProperty("--offset", index > previous ? "24px" : "-24px");
+    document.body.style.setProperty("--section", index);
+    for (const button of document.querySelectorAll("[data-section]")) {
+      const active = button.dataset.section === section;
+      button.setAttribute("aria-current", active ? "page" : "false");
+      $(button.dataset.section).hidden = !active;
+    }
+    $("managerTitle").textContent = sections[index].textContent;
+    $("syncAll").hidden = $("managerNote").hidden = section !== "cards";
+  }
   if (document.body.classList.contains("open")) setNav(false);
   setCourseMenuOpen(false);
   $("board").inert = managing;
@@ -703,6 +737,7 @@ function switchPanel(managing) {
   $("manage").setAttribute("aria-pressed", managing);
   $("mobileManage").setAttribute("aria-pressed", managing);
   window.scrollTo(0, 0);
+  if (managing && !entering) return;
   renderTasks(false);
   $(managing ? "backToTasks" : narrow.matches ? "mobileManage" : "manage").focus({ preventScroll: true });
 }
@@ -781,19 +816,14 @@ async function checkForUpdate() {
   }
 }
 
-function showAbout() {
-  if (document.body.classList.contains("open")) setNav(false);
-  const content = $("about-template").content.cloneNode(true);
-  showDialog("关于课业待办", content);
-  $("check-update").prepend(icon("sync"));
-  $("check-update").onclick = checkForUpdate;
-  displayVersion();
-}
-
-document.querySelectorAll("[data-about]").forEach(button => button.onclick = showAbout);
+$("check-update").prepend(icon("sync"));
+$("check-update").onclick = checkForUpdate;
+document.querySelectorAll("[data-about]").forEach(button => {
+  button.onclick = () => switchPanel(true, "aboutPage");
+});
 $("menu").onclick = () => setNav(true);
 $("closeNav").onclick = $("shade").onclick = () => setNav(false);
-$("manage").onclick = $("mobileManage").onclick = () => switchPanel($("manager").inert);
+$("manage").onclick = $("mobileManage").onclick = () => switchPanel($("manager").inert, "preferences");
 $("syncInfo").onclick = () => switchPanel(true);
 $("backToTasks").onclick = () => switchPanel(false);
 $("closeDialog").onclick = () => dialog.close();
@@ -887,12 +917,36 @@ onPlatformDisconnected(id => {
   renderTasks();
 });
 
-try {
+async function loadDashboard() {
   const [saved, statuses] = await Promise.all([loadRainSettings(), loadManualTaskStatuses()]);
   manual = statuses;
   schoolIds = saved.rainSchoolIds ?? {};
   if (Object.hasOwn(rainRegions, saved.rainRegion)) region = saved.rainRegion;
   await loadPlatforms();
+}
+
+try {
+  await loadDashboard();
+  setupDisplay({
+    notify,
+    busy: () => switching || saving.size > 0 || platforms.some(p => states.get(p.id).busy),
+    setSwitching(value) {
+      switching = value;
+      renderSync();
+    },
+    capture: () => ({
+      view, selectedPlatform, selectedCourse, metric, search: $("search").value,
+      sort: taskSort && [...taskSort]
+    }),
+    async restore(state) {
+      // A dashboard that was already open may have older tasks and manual marks.
+      await loadDashboard();
+      ({ view, selectedPlatform, selectedCourse, metric } = state);
+      $("search").value = state.search;
+      taskSort = state.sort && new Map(state.sort);
+      switchPanel(false);
+    }
+  }).catch(() => notify("无法初始化看板显示设置。"));
   if (["#connect", "#connections-title"].includes(location.hash)) {
     const edit = location.hash === "#connect";
     const id = new URLSearchParams(location.search).get("edit");
