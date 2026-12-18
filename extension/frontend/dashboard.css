@@ -551,10 +551,11 @@ output {
 .sync-error { overflow-wrap: anywhere; line-height: 1.7; }
 .sync-error p + p { margin-top: 10px; }
 .platform-row[aria-busy="true"] .nav-refresh { cursor: progress; }
-.platform-row[aria-busy="true"] .nav-refresh svg:first-child { animation: refresh-turn 1.4s infinite; }
+.platform-row[aria-busy="true"] .nav-refresh svg:first-child { animation: refresh-turn 2.8s infinite; }
 @keyframes refresh-turn {
-  0%, 18% { transform: rotate(0); }
-  65%, 100% { transform: rotate(180deg); }
+  0%, 9% { transform: rotate(0); }
+  32.5%, 59% { transform: rotate(180deg); }
+  82.5%, 100% { transform: rotate(360deg); }
 }
 
 /* The fill slows near the end while the highlight keeps moving until the platform responds. */
@@ -570,7 +571,7 @@ output {
   width: 0;
   height: 100%;
   opacity: 0;
-  background: linear-gradient(105deg, #1555ec25 30%, #ffffff80 50%, #1555ec25 70%) 100% 0 / 240% 100%;
+  background: linear-gradient(105deg, #1555ec25 38%, #ffffff80 50%, #1555ec25 62%) 100% 0 / 300% 100%;
   box-sizing: border-box;
   border-right: 1px solid #a9c7ff;
 }

@@ -436,7 +436,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.equal((await visibleTasks())[0], "later");
 
   await click("#mobileManage");
-  await click('#compactNav [data-section="cards"]');
+  assert.equal(await read("#managerTitle"), "平台管理");
   await click('#cards [data-platform="chaoxing"] [data-act="access"]');
   await click("#confirm");
   assert.equal(await evaluate(() => window.requestedOrigin), "https://mobilelearn.chaoxing.com/*");
@@ -1144,6 +1144,24 @@ test("sidebar refresh is independent of filtering and only confirms a complete s
     assert.equal(frame.radius, "0px");
     assert.equal(frame.edge, "1px");
   }
+  // Freeze the fill and compare the rendered row on both sides of the loop.
+  await waitFor(selector => document.querySelector(selector).parentElement.getAnimations({ subtree: true })
+    .every(animation => animation.playState === "paused" || animation.effect.getTiming().iterations === Infinity), nav);
+  const loopFrame = async offset => {
+    const clip = await evaluate(async ([selector, offset]) => {
+      const row = document.querySelector(selector).parentElement;
+      for (const animation of row.getAnimations({ subtree: true })) {
+        if (animation.effect.getTiming().iterations !== Infinity) continue;
+        animation.pause();
+        animation.currentTime = animation.effect.getTiming().duration + offset;
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const { x, y, width, height } = row.getBoundingClientRect();
+      return { x, y, width, height, scale: 1 };
+    }, [nav, offset]);
+    return (await page("Page.captureScreenshot", { clip })).data;
+  };
+  assert.ok(await loopFrame(-1) === await loopFrame(1), "refresh loop jumps at the boundary");
   await evaluate(() => window.finish({ status: "ok", courses: [{
     course: { name: "数学", termId: 22, courseId: 4 }, term: { exams: [{ id: 12, name: "测验", usedTryCount: 0 }] }
   }] }));
@@ -1178,6 +1196,9 @@ test("sidebar refresh is independent of filtering and only confirms a complete s
       getComputedStyle(row.querySelector(".n")).opacity === "0" && document.querySelector("#task-list .name").textContent === "测验";
   }, nav));
   await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await click("#manage");
+  assert.equal(await evaluate(() => document.querySelector("#managerTitle").textContent), "平台管理");
+  await click("#backToTasks");
   await evaluate(selector => { delete window.finish; document.querySelector(selector).focus(); }, refresh);
   await press("Enter", 13);
   assert.equal(await evaluate(() => document.querySelector("#dialogTitle").textContent), "中国大学 MOOC · 同步失败");
@@ -1191,6 +1212,9 @@ test("sidebar refresh is independent of filtering and only confirms a complete s
   await waitOpacity(refresh + " svg:last-child", "1");
   assert.equal(await evaluate(selector => getComputedStyle(document.querySelector(selector + " .nav-name")).color, nav), "rgb(16, 75, 210)");
   assert.equal(await evaluate(selector => document.querySelector(selector).getAttribute("aria-haspopup"), refresh), "false");
+  await click("#manage");
+  assert.equal(await evaluate(() => document.querySelector("#managerTitle").textContent), "设置");
+  await click("#backToTasks");
   await evaluate(() => { chrome.permissions.contains = async () => false; });
   await click("#refresh");
   await waitFor(() => document.querySelector('#cards [data-platform="icourse163"] .not_connected'));
@@ -1350,4 +1374,137 @@ test("native side panel transfers the view both ways and preserves the last brow
   assert.deepEqual(await full.run(read), ["切换到侧栏", "数学", "今日截止", "panel", true]);
   assert.equal(await full.run(async () => (await chrome.tabs.getCurrent()).id), existing);
   assert.equal(await full.run(() => scrollY), 0);
+});
+
+test("toolbar refresh targets connected platforms, skips busy reads and remembers opt-out", { skip, timeout: 15000 }, async t => {
+  const { page, send, waitFor, evaluate, navigate, click } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.reads = [];
+    Date.now = () => 1800000000000;
+    chrome.permissions.contains = async ({ origins }) => origins.some(origin =>
+      origin.includes("icourse163") || origin.includes("educoder"));
+    chrome.tabs.create = async ({ url }) => {
+      window.reads.push(url);
+      return new Promise(() => {});
+    };
+  ` });
+  await navigate();
+  await waitFor(() => document.querySelector("#mode")?.ariaLabel);
+  assert.equal(await evaluate(() => document.querySelector("#refreshMinutes").value), "5");
+  await click("#manage");
+  await evaluate(async () => {
+    const input = document.querySelector("#refreshMinutes");
+    input.value = "10";
+    input.dispatchEvent(new Event("change"));
+    await chrome.storage.local.set({
+      "tasks:icourse163:www.icourse163.org": { tasks: [], status: "ok", lastSuccessAt: Date.now() - 600000 + 1 }
+    });
+  });
+  await waitFor(async () => (await chrome.storage.local.get("refreshMinutes")).refreshMinutes === 10);
+  await page("Page.reload");
+  await waitFor(() => document.querySelector("#mode")?.ariaLabel);
+  assert.equal(await evaluate(() => document.querySelector("#refreshMinutes").value), "10");
+  const url = await evaluate(() => chrome.runtime.getURL("backend/background.js"));
+  const worker = (await send("Target.getTargets")).targetInfos.find(item => item.url === url);
+  const { sessionId } = await send("Target.attachToTarget", { targetId: worker.targetId, flatten: true });
+  const script = await readFile(new URL("../extension/backend/background.js", import.meta.url), "utf8");
+  // Invoke the toolbar listener with the worker's real tab, storage and messaging APIs.
+  const launch = async () => {
+    const { exceptionDetails } = await send("Runtime.evaluate", {
+      expression: `(async () => {
+        let launch;
+        (chrome => { ${script} })({
+          tabs: chrome.tabs, windows: chrome.windows, storage: chrome.storage,
+          runtime: chrome.runtime, sidePanel: chrome.sidePanel,
+          action: { onClicked: { addListener(fn) { launch = fn; } } }
+        });
+        await launch();
+      })()`,
+      awaitPromise: true
+    }, sessionId);
+    assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+  };
+  assert.deepEqual(await evaluate(() => window.reads), []);
+  await launch();
+  await waitFor(() => window.reads.length === 1);
+  assert.match(await evaluate(() => window.reads[0]), /educoder/);
+  await evaluate(() => { Date.now = () => 1800000000001; });
+  await launch();
+  await waitFor(() => window.reads.length === 2);
+  await launch();
+  assert.equal(await evaluate(() => window.reads.length), 2);
+  await click("#manage");
+  await click("#refreshOnOpen");
+  await waitFor(async () => (await chrome.storage.local.get("refreshOnOpen")).refreshOnOpen === false);
+  await page("Page.reload");
+  await waitFor(() => document.querySelector("#mode")?.ariaLabel && !document.querySelector("#refreshOnOpen").checked);
+  assert.ok(await evaluate(() => document.querySelector("#refreshMinutes").disabled));
+  await launch();
+  assert.deepEqual(await evaluate(() => window.reads), []);
+});
+
+test("a toolbar side panel refreshes on open but not during a view transfer", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, evaluate } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.reads = 0;
+    chrome.tabs.getCurrent = async () => undefined;
+    chrome.sidePanel.getPanelBehavior = async () => ({ openPanelOnActionClick: true });
+    chrome.runtime.sendMessage = async message =>
+      message.type === "panel-opening" && sessionStorage.transfer === "true";
+    chrome.permissions.contains = async ({ origins }) => origins[0].includes("icourse163");
+    chrome.tabs.create = async () => {
+      window.reads++;
+      return new Promise(() => {});
+    };
+  ` });
+  await navigate();
+  await waitFor(() => window.reads === 1);
+  await evaluate(() => { sessionStorage.transfer = "true"; });
+  await navigate();
+  await waitFor(() => document.querySelector("#mode")?.ariaLabel);
+  assert.equal(await evaluate(() => document.querySelector("#mode").disabled), false);
+  assert.equal(await evaluate(() => window.reads), 0);
+});
+
+test("refresh interval preserves custom minutes and aligns both settings dropdowns", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, evaluate, resize, click, press } = await openDashboard(t);
+  await navigate();
+  await waitFor(() => document.querySelector("#mode")?.ariaLabel);
+  await evaluate(() => chrome.storage.local.set({ refreshMinutes: 17 }));
+  await page("Page.reload");
+  await waitFor(() => document.querySelector("#refreshMinutes")?.value === "17");
+  await click("#manage");
+  await waitFor(() => !document.querySelector("#manager").getAnimations().length);
+  for (const width of [1440, 390, 320]) {
+    await resize(width, 780);
+    assert.ok(await evaluate(() => {
+      const [a, b] = [...document.querySelectorAll("#preferences select")].map(el => el.getBoundingClientRect());
+      return a.width === 112 && a.x === b.x && a.width === b.width && a.height === b.height &&
+        document.documentElement.scrollWidth <= innerWidth;
+    }));
+  }
+  const custom = () => evaluate(() => {
+    const select = document.querySelector("#refreshMinutes");
+    select.value = "custom";
+    select.dispatchEvent(new Event("change"));
+  });
+  await custom();
+  assert.equal(await evaluate(() => document.activeElement.value), "17");
+  await click("#cancelInterval");
+  assert.equal(await evaluate(() => document.querySelector("#refreshMinutes").value), "17");
+  await custom();
+  for (const value of ["-1", "1.5", ""]) {
+    await evaluate(value => { document.querySelector("#customMinutes").value = value; }, value);
+    await click("#dialog button[type=submit]");
+    assert.ok(await evaluate(() => document.querySelector("#dialog").open));
+  }
+  await evaluate(() => { document.querySelector("#customMinutes").value = "23"; });
+  await press("Enter", 13);
+  await waitFor(() => document.querySelector("#refreshMinutes").value === "23");
+  assert.equal(await evaluate(() => document.querySelectorAll("#refreshMinutes [data-custom]").length), 1);
+  await custom();
+  await evaluate(() => { document.querySelector("#customMinutes").value = "0"; });
+  await click("#dialog button[type=submit]");
+  await waitFor(() => document.querySelector("#refreshMinutes").value === "0");
+  assert.equal(await evaluate(async () => (await chrome.storage.local.get("refreshMinutes")).refreshMinutes), 0);
 });

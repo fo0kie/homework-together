@@ -171,6 +171,12 @@ async function disconnectPlatform(id) {
   });
 }
 
+export function refreshDue(snapshot, minutes) {
+  const last = snapshot?.lastRefreshAt ?? snapshot?.lastSuccessAt;
+  const elapsed = Date.now() - last;
+  return !minutes || !last || elapsed < 0 || elapsed >= minutes * 60000;
+}
+
 export async function createPlatforms(rainRegion, schoolId) {
   const builtIn = createAdapters(rainRegion, schoolId);
   const [configs, profiles] = await Promise.all([loadPlatformConfigs(), loadPlatformProfiles()]);
@@ -191,8 +197,14 @@ export async function createPlatforms(rainRegion, schoolId) {
     requestCourseTaskAccess: adapter.courseTasks ? () => chrome.permissions.request(siteAccess(adapter.courseTasks)) : null,
     openSite: () => chrome.tabs.create({ url: adapter.loginUrl || adapter.entryUrl }),
     disconnect: () => disconnectPlatform(adapter.id),
-    refresh: () => navigator.locks.request(platformSessionKey(adapter.id), async () => {
+    refresh: minutes => navigator.locks.request(platformSessionKey(adapter.id), async () => {
       if (await isPlatformDisconnected(adapter.id)) return;
+      // Another window may have completed a refresh while we waited for the lock.
+      if (minutes) {
+        const key = snapshotKey(adapter);
+        const latest = (await chrome.storage.local.get(key))[key];
+        if (!refreshDue(latest, minutes)) return (await loadAdapterState(adapter)).snapshot;
+      }
       const [snapshot, extra] = await Promise.all([
         syncPlatform(adapter, { readPage }, chrome.storage.local),
         refreshCourseTasks(adapter.courseTasks)

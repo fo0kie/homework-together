@@ -1,6 +1,6 @@
 import {
   createPlatforms, loadManualTaskStatuses, loadPlatformDetails, loadRainSettings, onPlatformDisconnected,
-  rainRegions, storeManualTaskStatus, storeRainSettings
+  rainRegions, refreshDue, storeManualTaskStatus, storeRainSettings
 } from "../backend/platforms.js";
 import { compareTaskRowsByColumns } from "../backend/task.js";
 import { formatDate, platformCard, platformCardView } from "./platform-card.js";
@@ -539,9 +539,9 @@ function clearPlatformSession(id) {
   states.set(id, { connected: false, courseTasksEnabled: false });
 }
 
-async function refreshPlatforms(candidates) {
+async function refreshPlatforms(candidates, minutes = 0) {
   if (switching) return;
-  const targets = candidates.filter(canRefresh);
+  const targets = candidates.filter(p => canRefresh(p) && refreshDue(states.get(p.id).snapshot, minutes));
   if (!targets.length) return;
   await Promise.all(targets.map(async platform => {
     const state = states.get(platform.id);
@@ -549,7 +549,7 @@ async function refreshPlatforms(candidates) {
     renderPlatform(platform);
     renderSync();
     try {
-      const snapshot = await platform.refresh();
+      const snapshot = await platform.refresh(minutes);
       if (snapshot) state.snapshot = snapshot;
       else clearPlatformSession(platform.id);
     } catch {
@@ -823,7 +823,10 @@ document.querySelectorAll("[data-about]").forEach(button => {
 });
 $("menu").onclick = () => setNav(true);
 $("closeNav").onclick = $("shade").onclick = () => setNav(false);
-$("manage").onclick = $("mobileManage").onclick = () => switchPanel($("manager").inert, "preferences");
+$("manage").onclick = $("mobileManage").onclick = event => {
+  const section = event.currentTarget.classList.contains("warning") ? "cards" : "preferences";
+  switchPanel($("manager").inert, section);
+};
 $("syncInfo").onclick = () => switchPanel(true);
 $("backToTasks").onclick = () => switchPanel(false);
 $("closeDialog").onclick = () => dialog.close();
@@ -929,6 +932,7 @@ try {
   await loadDashboard();
   setupDisplay({
     narrow, notify,
+    refresh: minutes => refreshPlatforms(platforms, minutes),
     busy: () => switching || saving.size > 0 || platforms.some(p => states.get(p.id).busy),
     setSwitching(value) {
       switching = value;

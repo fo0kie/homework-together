@@ -30,7 +30,7 @@ jobs:
             exit 1
           fi
 
-          git archive --format=zip --output="homework-together-$version.zip" HEAD:extension
+          git archive --format=zip --add-file=README.md --output="homework-together-$version.zip" HEAD:extension
 
       - name: 安装中文字体并用 Chrome 渲染截图
         run: |

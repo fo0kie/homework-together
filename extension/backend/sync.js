@@ -25,6 +25,7 @@ export async function syncPlatform(adapter, context, storage) {
   } catch (error) {
     snapshot = { ...previous, status: "error", message: error.message || "读取平台失败" };
   }
+  snapshot.lastRefreshAt = Date.now();
   await storage.set({ [key]: snapshot });
   return snapshot;
 }
