@@ -27,7 +27,7 @@ export async function openDashboard(t) {
       browser.kill();
       await finished;
     }
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   const pending = new Map();
