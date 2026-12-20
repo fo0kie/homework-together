@@ -80,3 +80,38 @@ test("Educoder preserves errors from the browser reader and identifies unsupport
   const result = await educoderAdapter.readAll({ readPage: async () => ({ status: "ok", courses: [unsupported] }) });
   assert.equal(result.status, "partial");
 });
+
+test("Educoder merges separate group homework pages with the learning plan", async () => {
+  const group = { homework_id: 31, name: "项目", status: ["提交中"], un_commit_work: true,
+    end_time_s: "2026-12-24 15:50:00" };
+  const pages = [[group], [
+    { ...group, homework_id: 32, un_commit_work: false },
+    { ...group, homework_id: 33, un_commit_work: undefined },
+    { ...group, homework_id: 35, un_commit_work: false },
+    { ...group, homework_id: 34, status: ["待发布"] }
+  ]];
+  const lecture = { "__reactProps$fixture": { children: { props: { data: { plan_stages: [
+    { item_id: 32, plan_stage_type: "GroupHomework", name: "已交项目", is_finished: 1 }
+  ] } } } } };
+  const plan = await evaluateReader("plan", {
+    body: { innerText: "分组作业" }, querySelectorAll: () => [lecture]
+  });
+  const document = {
+    querySelectorAll: selector => selector.includes("listContainer") ? pages[0].map(dataSource => ({
+      "__reactFiber$fixture": { return: { memoizedProps: { dataSource } } }
+    })) : [],
+    querySelector: selector => selector.includes("pagination-next") && pages.length > 1
+      ? { click: () => pages.shift() } : null
+  };
+  const result = await educoderAdapter.readAll({ readPage: async (url, fn, [view]) => {
+    if (view === "classrooms") return { status: "ok", courses: [course] };
+    if (view === "plan") return plan;
+    assert.equal(url, "https://www.educoder.net/classrooms/course1/group_homework");
+    return evaluateReader(view, document);
+  } });
+  assert.equal(result.status, "ok");
+  const tasks = result.rows.map(row => educoderAdapter.normalize(row));
+  assert.deepEqual(tasks.map(task => task.status), ["done", "todo", "unknown", "done"]);
+  assert.equal(tasks[1].dueAt, Date.parse("2026-12-24T15:50:00+08:00"));
+  assert.equal(tasks[1].url, "https://www.educoder.net/classrooms/course1/group_homework/31/detail");
+});

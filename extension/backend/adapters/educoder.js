@@ -22,13 +22,17 @@ export async function readEducoderPage(view) {
     return key ? element[key] : undefined;
   }
 
+  function currentFiber(element) {
+    const fiber = reactValue(element, "__reactFiber$");
+    if (!fiber) return;
+    let root = fiber;
+    while (root.return) root = root.return;
+    return root.stateNode?.current === root ? fiber : fiber.alternate ?? fiber;
+  }
+
   function classroomList() {
     for (const list of document.querySelectorAll('div[class*="list___"]')) {
-      let fiber = reactValue(list, "__reactFiber$");
-      if (!fiber) continue;
-      let root = fiber;
-      while (root.return) root = root.return;
-      if (root.stateNode?.current !== root) fiber = fiber.alternate ?? fiber;
+      let fiber = currentFiber(list);
       for (; fiber; fiber = fiber.return) {
         const props = fiber.memoizedProps;
         if (props?.trackEventItems?.[1] === "查看课堂详情" && Array.isArray(props.dataSource)) return props;
@@ -80,6 +84,37 @@ export async function readEducoderPage(view) {
     }
   }
 
+  if (view === "groups") {
+    const seen = new Set();
+    const tasks = [];
+    while (true) {
+      const page = await waitFor(() => {
+        const cards = [...document.querySelectorAll('[class*="listContainer___"]')];
+        if (!cards.length) {
+          if (!seen.size && document.querySelector(".ant-empty")) return [];
+          return;
+        }
+        const items = cards.map(card => currentFiber(card)?.return?.memoizedProps?.dataSource);
+        if (items.every(item => item?.homework_id && !seen.has(String(item.homework_id)))) return items;
+      });
+      if (!page) return partial("头歌分组作业列表没有完整加载。");
+      for (const item of page) {
+        const key = String(item.homework_id);
+        if (seen.has(key)) return partial("头歌分组作业列表有重复。");
+        seen.add(key);
+        if (item.is_archive || item.status?.includes("待发布")) continue;
+        tasks.push({
+          item_id: item.homework_id, plan_stage_type: "GroupHomework", name: item.name,
+          is_finished: item.un_commit_work === true ? 0 : item.un_commit_work === false ? 1 : undefined,
+          deadline: item.end_time_s || item.end_time, btn_text: item.status?.[0], standalone: true
+        });
+      }
+      const next = nextClassroomPage();
+      if (!next) return { status: "ok", tasks };
+      next.click();
+    }
+  }
+
   const plans = await waitFor(() => {
     const lectures = [...document.querySelectorAll("[data-lecture-id]")];
     if (!lectures.length) {
@@ -107,7 +142,7 @@ export async function readEducoderPage(view) {
       if (Array.isArray(item.children) && item.children.length) groups.push(item.children);
     }
   }
-  return { status: "ok", tasks };
+  return { status: "ok", tasks, hasGroups: document.body?.innerText.includes("分组作业") };
 }
 
 const taskTypes = {
@@ -142,6 +177,13 @@ export const educoderAdapter = {
       const planUrl = origin + course.first_category_url;
       const result = await readPage(planUrl, readEducoderPage, ["plan"], pageOptions);
       if (result.status !== "ok") return result;
+      if (result.hasGroups) {
+        const groups = await readPage(origin + coursePath + "/group_homework", readEducoderPage, ["groups"], pageOptions);
+        if (groups.status !== "ok") return groups;
+        const planned = new Set(result.tasks.filter(task => task.plan_stage_type === "GroupHomework")
+          .map(task => String(task.item_id)));
+        result.tasks.push(...groups.tasks.filter(task => !planned.has(String(task.item_id))));
+      }
       for (const task of result.tasks) {
         const type = Object.hasOwn(taskTypes, task.plan_stage_type) && taskTypes[task.plan_stage_type];
         if (!type || task.status_code === "pending" || task.btn_text === "待发布") continue;
@@ -150,7 +192,7 @@ export const educoderAdapter = {
         }
         const [kind, section] = type;
         const url = section
-          ? coursePath + "/" + section + "/" + task.item_id + "/detail?from=teaching_plan"
+          ? coursePath + "/" + section + "/" + task.item_id + "/detail" + (task.standalone ? "" : "?from=teaching_plan")
           : planUrl;
         rows.push({
           sourceId: String(task.item_id),

@@ -5,7 +5,7 @@ import { snapshotKey, syncPlatform } from "../extension/backend/sync.js";
 import { applyManualTaskStatus, compareTaskRows, compareTaskRowsByColumns, deadlineTimestamp, exactDeadline, isOverdue, isPending, normalizeTask, taskStatus } from "../extension/backend/task.js";
 import { chaoxingAdapter, parseChaoxingDeadline, parseChaoxingDesktopLinks, readChaoxingClasses } from "../extension/backend/adapters/chaoxing.js";
 import { parseMoocTerm } from "../extension/backend/adapters/icourse163.js";
-import { parseRainCourse } from "../extension/backend/adapters/yuketang.js";
+import { createYuketangAdapter, parseRainCourse } from "../extension/backend/adapters/yuketang.js";
 
 test("synchronization preserves cached tasks on partial and expired sessions", async () => {
   const data = {};
@@ -320,5 +320,18 @@ test("Rain Classroom reads both homework channels and leaves unclear progress vi
   );
   assert.deepEqual(data.rows.map(({ kind, status }) => [kind, status]), [["exam", "done"], ["homework", "unknown"]]);
   assert.match(data.rows[0].url, /\/v2\/web\/exam\/42\/91$/);
-  assert.match(data.rows[1].url, /\/v2\/web\/exercise\/42\/20\/22$/);
+  assert.equal(data.rows[1].url, "https://changjiang.yuketang.cn/ai-workspace/lms-graph/42/exercise/82?is_chapter=1");
+});
+
+test("Rain Classroom uses desktop logs for ambiguous exercises and legacy cached links", () => {
+  const adapter = createYuketangAdapter("standard", 33);
+  const origin = "https://www.yuketang.cn";
+  const log = origin + "/v2/web/studentLog/42?platform_id=3&classroom_id=42&university_id=33";
+  const data = parseRainCourse({ classroom_id: 42 }, [
+    { id: 1, type: 19, title: "作业", content: { leaf_type_id: 20, sku_id: 22 } }
+  ], [{ section_leaf_list: [{ id: 81, name: "作业" }, { id: 82, name: "作业" }] }], {}, origin, 33);
+  assert.equal(data.rows[0].url, log);
+  assert.equal(adapter.taskPage({ url: origin + "/v2/web/exercise/42/20/22" }), log);
+  const desktop = origin + "/ai-workspace/lms-graph/42/exercise/82?is_chapter=1";
+  assert.equal(adapter.taskPage({ url: desktop }), desktop);
 });

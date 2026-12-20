@@ -7,6 +7,12 @@ export const rainRegions = {
   standard: { name: "雨课堂", origin: "https://www.yuketang.cn" }
 };
 
+function studentLog(origin, room, universityId) {
+  const query = new URLSearchParams({ platform_id: 3, classroom_id: room });
+  if (universityId) query.set("university_id", universityId);
+  return origin + "/v2/web/studentLog/" + room + "?" + query;
+}
+
 export function parseRainCourse(course, activities, chapters, progress, origin, universityId) {
   const relevant = activities.filter(task => [5, 19].includes(Number(task.type)));
   const leavesByName = new Map();
@@ -21,9 +27,7 @@ export function parseRainCourse(course, activities, chapters, progress, origin, 
   }
 
   const room = course.classroom_id;
-  const query = new URLSearchParams({ platform_id: 3, classroom_id: room });
-  if (universityId) query.set("university_id", universityId);
-  const courseUrl = origin + "/v2/web/studentLog/" + room + "?" + query;
+  const courseUrl = studentLog(origin, room, universityId);
   const rows = [];
   for (const task of relevant) {
     const title = clean(task.title);
@@ -40,8 +44,8 @@ export function parseRainCourse(course, activities, chapters, progress, origin, 
     let url = courseUrl;
     if (isPaper && /^\d+$/.test(task.courseware_id ?? "")) {
       url = origin + "/v2/web/exam/" + room + "/" + task.courseware_id;
-    } else if (!isPaper && /^\d+$/.test(content?.leaf_type_id ?? "") && /^\d+$/.test(content?.sku_id ?? "")) {
-      url = origin + "/v2/web/exercise/" + room + "/" + content.leaf_type_id + "/" + content.sku_id;
+    } else if (!isPaper && /^[1-9]\d*$/.test(leaf?.id ?? "")) {
+      url = origin + "/ai-workspace/lms-graph/" + room + "/exercise/" + leaf.id + "?is_chapter=1";
     }
     rows.push({
       sourceId: task.id,
@@ -202,6 +206,12 @@ export function createYuketangAdapter(region, schoolId) {
         rows.push(...parsed.rows);
       }
       return { status: "ok", rows };
+    },
+    taskPage(task) {
+      const url = new URL(task.url, entryUrl);
+      // Old exercise URLs only contain the exercise and SKU IDs, not the chapter leaf ID.
+      const legacy = url.pathname.match(/^\/v2\/web\/exercise\/(\d+)\/\d+\/\d+\/?$/);
+      return url.origin === origin && legacy ? studentLog(origin, legacy[1], schoolId) : task.url;
     },
     normalize(row) { return normalizeTask("yuketang", { ...row, entryUrl }); }
   };
