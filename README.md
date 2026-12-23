@@ -75,3 +75,7 @@ node --test tests/*.test.mjs
 ```
 
 平台接入参考：[学习通网页版任务列表](https://github.com/Cooanyh/chaoxing-list) · [中国大学 MOOC 数据格式](https://github.com/zhihang64/studydash) · [长江雨课堂接口记录](https://github.com/linpigeon/UniversityTodos/blob/master/docs/ykt-api.md)
+
+## 开源协议
+
+课业待办采用 [GNU 通用公共许可证第 3 版](LICENSE)（GPL-3.0-only），仅适用第 3 版。
