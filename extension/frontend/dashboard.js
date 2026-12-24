@@ -418,12 +418,14 @@ function showSyncError(platform, view) {
     };
     actions.append(login);
   }
-  const retry = make("button", "重新同步", "btn primary");
+  const needsAccess = states.get(platform.id).needsCourseTaskAccess;
+  const retry = make("button", needsAccess ? "补全授权" : "重新同步", "btn primary");
   retry.id = "retry-sync";
   retry.prepend(icon("sync"));
   retry.onclick = () => {
     dialog.close();
-    refreshPlatforms([platform]);
+    if (needsAccess) confirmAction(platform, "access");
+    else refreshPlatforms([platform]);
   };
   actions.append(retry);
   showDialog(platform.name + " · " + (view.warning ? view.statusLabel : "课程任务同步失败"), reason, actions);
@@ -536,7 +538,7 @@ function clearPlatformSession(id) {
   for (const taskId of manual.keys()) {
     if (taskId.startsWith(id + ":") || taskIds.has(taskId)) manual.delete(taskId);
   }
-  states.set(id, { connected: false, courseTasksEnabled: false });
+  states.set(id, { connected: false });
 }
 
 async function refreshPlatforms(candidates, minutes = 0) {
@@ -556,7 +558,7 @@ async function refreshPlatforms(candidates, minutes = 0) {
       state.snapshot = { ...state.snapshot, status: "error", message: "无法保存同步结果，请再试一次。" };
     } finally {
       state.busy = state.refreshing = false;
-      const success = states.get(platform.id) === state && state.snapshot?.status === "ok" && !state.snapshot.courseTasksMessage;
+      const success = states.get(platform.id) === state && state.snapshot?.status === "ok" && !state.needsCourseTaskAccess && !state.snapshot.courseTasksMessage;
       renderPlatform(platform, success);
       renderSync();
       renderTasks();
@@ -581,7 +583,7 @@ async function platformAction(platform, action) {
       notify(`已断开${platform.name}，并清除它在扩展中的任务数据。`);
     } else if (action === "access") {
       if (!await platform.requestCourseTaskAccess()) return;
-      state.courseTasksEnabled = true;
+      Object.assign(state, await platform.loadState());
     } else {
       if (!state.connected) {
         if (!await platform.requestAccess()) return;
@@ -605,9 +607,12 @@ async function platformAction(platform, action) {
 }
 
 function confirmAction(platform, action) {
+  const instructions = platform.courseTaskOrigins
+    ? "一次授权即可同步课程任务、作业和考试。请在官网登录后回到这里刷新状态。"
+    : "允许扩展访问以下站点后，请在官网完成登录，再回到这里刷新状态。";
   const [title, text, label] = {
-    connect: ["连接" + platform.name, "允许扩展访问以下站点后，请在官网完成登录，再回到这里刷新状态。", "授权并登录"],
-    access: ["启用课程任务", "允许读取分组、个人、阅读和讨论任务。", "允许并刷新"],
+    connect: ["连接" + platform.name, instructions, "授权并登录"],
+    access: ["补全学习通授权", "允许读取课程任务，与作业和考试一起同步。", "允许并刷新"],
     disconnect: ["断开" + platform.name + "的连接？", "将清除该平台在扩展中的任务和手动标记。保留平台配置，不会退出官网账号，可重新连接。", "断开连接"]
   }[action];
   const actions = make("div", null, "actions");

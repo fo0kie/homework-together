@@ -30,7 +30,7 @@ const warnings = {
   error: "同步未完成，请刷新状态。"
 };
 
-export function platformCardView({ connected, snapshot, refreshing }) {
+export function platformCardView({ connected, snapshot, refreshing, needsCourseTaskAccess }) {
   const status = refreshing ? "refreshing" : !connected ? "not_connected" : snapshot?.status || "waiting";
   const time = snapshot?.lastSuccessAt ? formatDate(snapshot.lastSuccessAt) : "";
   const detail = time ? "上次成功 " + time +
@@ -43,7 +43,7 @@ export function platformCardView({ connected, snapshot, refreshing }) {
     detail,
     warning: connected && status === "not_connected" ? "缺少站点权限，请在浏览器的扩展管理页恢复权限后重试。" :
       warnings[status] ? snapshot?.message || warnings[status] : "",
-    courseTasksWarning: refreshing ? "" : snapshot?.courseTasksMessage,
+    courseTasksWarning: refreshing ? "" : needsCourseTaskAccess ? "尚未授权课程任务，请在平台管理中补全授权。" : snapshot?.courseTasksMessage,
     siteLabel: status === "not_connected" ? "连接" : status === "login_required" ? "重新登录" : "打开官网"
   };
 }
@@ -79,7 +79,7 @@ function rainSettings({ region, schoolId, busy }, preview) {
 
 export function platformCard(platform, state, preview = false) {
   const { id, name } = platform;
-  const { connected, refreshing, busy, courseTasksEnabled, disconnecting } = state;
+  const { connected, refreshing, busy, needsCourseTaskAccess, disconnecting } = state;
   const view = platformCardView(state);
   const card = make("article", null, "platform-card");
   card.dataset.platform = id;
@@ -100,8 +100,8 @@ export function platformCard(platform, state, preview = false) {
   for (const warning of [view.warning, view.courseTasksWarning]) {
     if (warning) card.append(make("p", warning, "warning"));
   }
-  if (id === "chaoxing" && connected) {
-    card.append(action("access", courseTasksEnabled ? "已启用课程任务" : "启用课程任务", "link", busy || courseTasksEnabled));
+  if (needsCourseTaskAccess) {
+    card.append(action("access", "补全授权", "link"));
   }
   if (id === "yuketang") card.append(rainSettings(state, preview));
 

@@ -61,7 +61,7 @@ function describePlatform(adapter, profile = adapter) {
     iconDataUrl: profile.iconDataUrl,
     loginUrl: adapter.loginUrl || "",
     entryUrl: adapter.entryUrl,
-    origins: adapter.origins
+    origins: connectionOrigins(adapter)
   };
 }
 
@@ -119,6 +119,11 @@ export function storeRainSettings(region, schoolIds) {
   return chrome.storage.local.set({ rainRegion: region, rainSchoolIds: schoolIds });
 }
 
+// Request all sites together, but keep reading existing installations with only basic access.
+function connectionOrigins(adapter) {
+  return adapter.courseTasks ? [...adapter.origins, ...adapter.courseTasks.origins] : adapter.origins;
+}
+
 const siteAccess = adapter => ({ origins: adapter.origins });
 
 async function loadPlatformState(adapter) {
@@ -144,10 +149,9 @@ async function loadAdapterState(adapter) {
     loadPlatformState(adapter),
     adapter.courseTasks && loadPlatformState(adapter.courseTasks)
   ]);
-  if (await isPlatformDisconnected(adapter.id)) return { connected: false, courseTasksEnabled: false };
-  const courseTasksEnabled = Boolean(extra?.connected);
-  const snapshot = includeCourseTasks(state.snapshot, courseTasksEnabled ? extra.snapshot : null);
-  return { ...state, snapshot, courseTasksEnabled };
+  if (await isPlatformDisconnected(adapter.id)) return { connected: false };
+  const snapshot = includeCourseTasks(state.snapshot, extra?.connected ? extra.snapshot : null);
+  return { ...state, snapshot, needsCourseTaskAccess: Boolean(state.connected && extra && !extra.connected) };
 }
 
 async function refreshCourseTasks(adapter) {
@@ -188,7 +192,7 @@ export async function createPlatforms(rainRegion, schoolId) {
     taskPage: task => adapter.taskPage?.(task) ?? task.url,
     loadState: () => loadAdapterState(adapter),
     async requestAccess() {
-      if (!await chrome.permissions.request(siteAccess(adapter))) return false;
+      if (!await chrome.permissions.request({ origins: connectionOrigins(adapter) })) return false;
       const key = platformSessionKey(adapter.id);
       await navigator.locks.request(key, () => chrome.storage.local.remove(key));
       return true;

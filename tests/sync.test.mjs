@@ -225,7 +225,9 @@ test("Chaoxing checks personal submissions for active course assignments in thei
         { id: 6, activeType: 35, status: 1, nameOne: "提交状态已撤回" },
         { id: 7, type: "35", status: 1, nameOne: "有提交时间" },
         { id: 8, activeType: 35, status: 1, nameOne: "读取失败", nameFour: "已逾期" },
-        { id: 9, activeType: 63, status: 1, isLook: 1, nameOne: "阅读任务" }
+        { id: 9, activeType: 63, status: 1, isLook: 1, nameOne: "阅读任务" },
+        { id: 10, activeType: 14, status: 1, nameOne: "问卷", nameFour: "剩余:16天", endTime },
+        { id: 11, activeType: 14, status: 2, nameOne: "已结束问卷" }
       ] } })
     };
   });
@@ -241,8 +243,13 @@ test("Chaoxing checks personal submissions for active course assignments in thei
     ["提交状态已撤回", "unknown"],
     ["有提交时间", "done"],
     ["读取失败", "unknown"],
-    ["阅读任务", "unknown"]
+    ["阅读任务", "unknown"],
+    ["问卷", "unknown"]
   ]);
+  const survey = snapshot.tasks.at(-1);
+  assert.equal(survey.kind, "course_task");
+  assert.equal(survey.dueAt, endTime);
+  assert.equal(isPending(survey), true);
   const [assignment] = snapshot.tasks;
   assert.equal(assignment.title, "课程实践（二）");
   assert.equal(assignment.dueAt, endTime);

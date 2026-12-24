@@ -1,4 +1,5 @@
 import { exactDeadline, isOverdue, isPending, normalizeTask } from "../task.js";
+import { chaoxingActivityTypes } from "./chaoxing-activity-types.js";
 
 const entryUrl = "https://mooc1-api.chaoxing.com/work/stu-work";
 const entryOrigin = new URL(entryUrl).origin;
@@ -8,9 +9,6 @@ const courseEntry = desktopOrigin + "/mooc-ans/visit/stucoursemiddle";
 const courseTaskOrigin = "https://mobilelearn.chaoxing.com";
 const activityListUrl = courseTaskOrigin + "/v2/apis/active/student/activelist";
 const courseTaskSubmissionUrl = courseTaskOrigin + "/v2/apis/taskStu/getMyGroupInfo";
-const assignmentActivityType = 35;
-// Group and individual assignments, reading assignments, and group discussions.
-const courseTaskTypes = new Set([assignmentActivityType, 63, 82]);
 const loginUrl = "https://i.chaoxing.com/";
 const beijingYear = new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Shanghai" });
 
@@ -201,7 +199,7 @@ export function parseChaoxingCourseTasks(data, course) {
   const rows = [];
   for (const activity of data.data.activeList) {
     const activityType = Number(activity?.activeType ?? activity?.type);
-    if (!courseTaskTypes.has(activityType) || Number(activity.status) !== 1) continue;
+    if (!chaoxingActivityTypes[activityType]?.sync || Number(activity.status) !== 1) continue;
     const title = String(activity.nameOne ?? "").trim();
     if (!activity.id || !title) {
       return { status: "partial", message: "「" + course.name + "」有课程任务缺少标识或标题。" };
@@ -256,7 +254,7 @@ async function readCourseTasks(course, userId) {
   if (result.status !== "ok" || !userId) return result;
 
   for (const task of result.rows) {
-    if (task.activityType === assignmentActivityType && await isCourseTaskSubmitted(task.sourceId, userId)) {
+    if (chaoxingActivityTypes[task.activityType].checkSubmission && await isCourseTaskSubmitted(task.sourceId, userId)) {
       task.status = "done";
     }
   }

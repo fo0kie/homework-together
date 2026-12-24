@@ -398,7 +398,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
       card.querySelector("p.warning")?.textContent ?? null];
   }), [cx, mooc, rain]);
   assert.deepEqual(platformStyles, [
-    ["rgb(235, 16, 28)", true, null],
+    ["rgb(235, 16, 28)", true, "尚未授权课程任务，请在平台管理中补全授权。"],
     ["rgb(24, 173, 70)", true, "登录已失效，请重新登录。"],
     ["rgb(32, 149, 255)", true, "读取课程进度不完整。"]
   ]);
@@ -407,7 +407,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.equal(await read('#cards [data-platform="zhihuishu"] .identity'), "智慧树");
   assert.equal(await evaluate(() => document.querySelectorAll("#platforms .nav").length), 5);
   assert.match(await read('#cards [data-platform="icourse163"] .note'), /显示旧数据/);
-  assert.equal(await read("#syncInfo"), "2 个平台需处理");
+  assert.equal(await read("#syncInfo"), "3 个平台需处理");
   for (const width of [1440, 1010, 681, 680, 390, 320]) {
     await resize(width);
     assert.ok(await evaluate(() => {
@@ -1507,4 +1507,44 @@ test("refresh interval preserves custom minutes and aligns both settings dropdow
   await click("#dialog button[type=submit]");
   await waitFor(() => document.querySelector("#refreshMinutes").value === "0");
   assert.equal(await evaluate(async () => (await chrome.storage.local.get("refreshMinutes")).refreshMinutes), 0);
+});
+
+test("Chaoxing requests both sites once and refreshes course tasks, homework and exams together", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, click, evaluate } = await openDashboard(t);
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.requests = [];
+    chrome.permissions.contains = async ({ origins }) => origins.every(origin => requests.flat().includes(origin));
+    chrome.permissions.request = async ({ origins }) => { requests.push(origins); return true; };
+    chrome.tabs.create = async () => ({ id: 1 });
+    chrome.tabs.get = async () => ({ url: "https://mooc1-api.chaoxing.com/", status: "complete" });
+    chrome.tabs.remove = async () => {};
+    chrome.scripting.executeScript = async ({ func }) => [{ result: func.name === "readChaoxingClasses"
+      ? { status: "ok", classes: [{ courseId: "1", classId: "2", fid: "3", name: "数据库" }] }
+      : { status: "ok", workDetails: {},
+          workHtml: '<ul class="nav"><li data="/work?workId=1"><div role="option"><p>报告</p><span>未交</span></div></li></ul>',
+          examHtml: '<ul class="ks_list"><li data="/exam?examId=2"><dl><dt>考试</dt></dl><span class="ks_state">未考</span></li></ul>' }
+    }];
+    window.fetch = async () => ({ ok: true, json: async () => ({
+      result: 1, data: { activeList: [{ id: 3, activeType: 35, status: 1, nameOne: "课程实践" }] }
+    }) });
+  ` });
+  await navigate();
+  const card = '#cards [data-platform="chaoxing"]';
+  await waitFor(selector => !!document.querySelector(selector), card);
+  await click("#manage");
+  await click(card + ' [data-act="connect"]');
+  await click("#confirm");
+  await waitFor(selector => !document.querySelector(selector + ' [data-act="refresh"]').disabled, card);
+  assert.deepEqual(await evaluate(() => window.requests), [["https://mooc1-api.chaoxing.com/*", "https://mobilelearn.chaoxing.com/*"]]);
+  assert.equal(await evaluate(selector => !!document.querySelector(selector + ' [data-act="access"]'), card), false);
+  await click(card + ' [data-act="refresh"]');
+  await waitFor(selector => !!document.querySelector(selector + " .meta.ok"), card);
+  assert.deepEqual(await evaluate(async () => {
+    const { createPlatforms } = await import("./backend/platforms.js");
+    const platform = (await createPlatforms()).find(p => p.id === "chaoxing");
+    const state = await platform.loadState();
+    window.fetch = async () => ({ ok: false });
+    const retry = await platform.refresh();
+    return [requests.length, state.snapshot.tasks.map(t => t.kind), retry.tasks.length, !!retry.courseTasksMessage];
+  }), [1, ["homework", "exam", "course_task"], 3, true]);
 });
