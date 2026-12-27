@@ -8,9 +8,9 @@ export const chaoxingActivityTypes = {
   4:  { name: "抢答" },                          // 0 / 21
   5:  { name: "主题讨论" },                      // 0 / 10
   11: { name: "选人" },                          // 0 / 8
-  14: { name: "问卷", sync: true },              // 2 / 9
+  14: { name: "问卷", sync: true, checkSubmission: "survey" }, // 2 / 9
   // 35 的 isSpecialPersonalTask 可辅助区分个人任务（1）和分组任务（0）。
-  35: { name: "分组任务或个人任务", sync: true, checkSubmission: true }, // 7 / 6
+  35: { name: "分组任务或个人任务", sync: true, checkSubmission: "assignment" }, // 7 / 6
   42: { name: "随堂练习" },                      // 0 / 6
   43: { name: "投票" },                          // 0 / 3
   45: { name: "通知" },                          // 0 / 28

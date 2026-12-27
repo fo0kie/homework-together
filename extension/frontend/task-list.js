@@ -79,6 +79,33 @@ function taskStatus({ task, metric, status, action }) {
   return quick;
 }
 
+function taskProgress({ answeredCount, totalCount, score, maxScore }) {
+  const hasCount = Number.isInteger(answeredCount) && Number.isInteger(totalCount) &&
+    totalCount > 0 && answeredCount >= 0 && answeredCount <= totalCount;
+  const hasScore = Number.isFinite(score);
+  if (!hasCount && !hasScore) return;
+
+  const summary = make("div", null, "task-progress");
+  if (hasCount) {
+    const bar = make("progress");
+    bar.max = totalCount;
+    bar.value = answeredCount;
+    bar.setAttribute("aria-label", "答题进度");
+    const count = make("span");
+    count.append(bar, "已答 ", make("strong", answeredCount + " / " + totalCount), " 题");
+    summary.append(count);
+  }
+  if (hasScore) {
+    const value = Number.isFinite(maxScore) && maxScore > 0 ? score + " / " + maxScore : score + " 分";
+    const grade = make("span", "得分 ");
+    grade.append(make("strong", value));
+    summary.append(grade);
+  } else if (answeredCount > 0) {
+    summary.append(make("span", "得分暂不可见"));
+  }
+  return summary;
+}
+
 function updateRow(tr, row) {
   const { task, platform, title, kind, url, date, relative, tone, status } = row;
   if (!tr.cells.length) {
@@ -95,7 +122,10 @@ function updateRow(tr, row) {
   const anchor = name.firstElementChild;
   anchor.textContent = title;
   anchor.href = url;
-  name.lastElementChild.textContent = task.course + " · " + kind;
+  anchor.nextElementSibling.textContent = task.course + " · " + kind;
+  name.querySelector(".task-progress")?.remove();
+  const progress = platform.id === "pta" && taskProgress(task);
+  if (progress) name.append(progress);
   if (tr.platform !== platform) {
     const label = make("span", null, "source");
     label.append(platformIcon(platform), platform.name);

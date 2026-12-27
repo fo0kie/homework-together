@@ -56,3 +56,18 @@ tests/                       数据解析、同步和缓存回归测试
 ```sh
 node --test tests/*.test.mjs
 ```
+
+## 看板控制台调试
+
+在扩展的 dashboard.html 开发者工具控制台运行以下代码。调试模块按需加载，使用已授权站点，不申请权限，也不写入同步缓存。打开看板本身仍可能触发正常自动刷新。
+
+```js
+const ht = await import("./backend/debug.js")
+ht.help()
+console.table(await ht.platforms())
+const report = await ht.inspect("pta")
+```
+
+一次 inspect 只执行一轮读取。成功后查看 report.rows（适配器输出）、report.tasks（标准化去重）和 report.pending（应用手动标记后的待办）。先检查 report.status 和 report.warnings，失败时没有待办统计。分享日志前请遮挡个人信息和成绩。
+
+单独调用 await ht.read("pta")、await ht.tasks("pta") 或 await ht.pending("pta") 都会重新访问平台。后两者遇到读取失败会抛错。只查看最近缓存用 await ht.cache("pta")。

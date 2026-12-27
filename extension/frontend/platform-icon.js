@@ -45,6 +45,11 @@ const builtins = {
   zhihuishu: [
     "#18b454",
     '<g stroke-width="3"><path stroke="#1489ff" d="M2 12v6.5"/><path stroke="#20b454" d="M8 8v10.5"/><path stroke="#f5b51d" d="M14 4.5v14"/><path stroke="#fcd051" stroke-width="1.8" d="M17.1 7.5v11.6"/><path stroke="#ff6809" d="M22 10.5v8"/></g>'
+  ],
+  pta: [
+    "#064a9c",
+    '<rect x="1" y="2.5" width="22" height="15.5" rx="2.6"/><path d="M10 17h4v2.5h3.5v2H6.5v-2H10Z"/>' +
+      '<path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6.5 7 3.3 3.2-3.3 3.2M12.7 13.4h5"/>'
   ]
 };
 

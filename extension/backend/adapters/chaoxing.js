@@ -220,6 +220,22 @@ export function parseChaoxingCourseTasks(data, course) {
   return { status: "ok", rows };
 }
 
+async function readSurveyStatus(activeId) {
+  const params = new URLSearchParams({ activeId });
+  try {
+    const response = await fetch(courseTaskOrigin + "/v2/apis/studentQuestion/getAnswerResult?" + params, {
+      credentials: "include",
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return "unknown";
+    const { result, data } = await response.json();
+    if (Number(result) !== 1 || typeof data?.isAnswered !== "boolean") return "unknown";
+    return data.isAnswered ? "done" : "todo";
+  } catch {
+    return "unknown";
+  }
+}
+
 async function isCourseTaskSubmitted(taskId, userId) {
   const params = new URLSearchParams({ activeId: taskId, puid: userId, fromDetail: "1" });
   try {
@@ -251,10 +267,13 @@ async function readCourseTasks(course, userId) {
   });
   const data = response.ok ? await response.json().catch(() => null) : null;
   const result = parseChaoxingCourseTasks(data, course);
-  if (result.status !== "ok" || !userId) return result;
+  if (result.status !== "ok") return result;
 
   for (const task of result.rows) {
-    if (chaoxingActivityTypes[task.activityType].checkSubmission && await isCourseTaskSubmitted(task.sourceId, userId)) {
+    const check = chaoxingActivityTypes[task.activityType].checkSubmission;
+    if (check === "survey") {
+      task.status = await readSurveyStatus(task.sourceId);
+    } else if (check === "assignment" && userId && await isCourseTaskSubmitted(task.sourceId, userId)) {
       task.status = "done";
     }
   }

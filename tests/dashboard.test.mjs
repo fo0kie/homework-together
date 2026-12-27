@@ -167,7 +167,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     if (chrome.permissions) {
       chrome.permissions.contains = async ({ origins }) =>
         !origins[0].includes("mobilelearn") &&
-        !["https://www.educoder.net/*", "https://onlineweb.zhihuishu.com/*"].includes(origins[0]);
+        !["https://www.educoder.net/*", "https://onlineweb.zhihuishu.com/*", "https://pintia.cn/*"].includes(origins[0]);
       chrome.permissions.request = async ({ origins }) => { window.requestedOrigin = origins[0]; return false; };
       chrome.tabs.create = async ({ url }) => { window.openedPlatform = url; return { id: 1 }; };
       chrome.tabs.get = async () => ({ url: window.openedPlatform, status: "complete" });
@@ -179,7 +179,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     }` });
   await resize(1440);
   await navigate();
-  const ready = () => document.querySelectorAll("#cards .platform-card").length === 5;
+  const ready = () => document.querySelectorAll("#cards .platform-card").length === 6;
   await waitFor(ready);
   await evaluate(async saved => chrome.storage.local.set(saved), {
     [chaoxingKey]: { ...snapshot([
@@ -405,7 +405,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
   assert.match(await read("#addPlatform"), /接入新平台/);
   assert.equal(await read('#cards [data-platform="educoder"] .identity'), "头歌");
   assert.equal(await read('#cards [data-platform="zhihuishu"] .identity'), "智慧树");
-  assert.equal(await evaluate(() => document.querySelectorAll("#platforms .nav").length), 5);
+  assert.equal(await evaluate(() => document.querySelectorAll("#platforms .nav").length), 6);
   assert.match(await read('#cards [data-platform="icourse163"] .note'), /显示旧数据/);
   assert.equal(await read("#syncInfo"), "3 个平台需处理");
   for (const width of [1440, 1010, 681, 680, 390, 320]) {

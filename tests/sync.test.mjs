@@ -196,6 +196,9 @@ test("Chaoxing checks personal submissions for active course assignments in thei
     const url = new URL(address);
     assert.equal(url.origin, "https://mobilelearn.chaoxing.com");
     assert.equal(options.credentials, "include");
+    if (url.pathname === "/v2/apis/studentQuestion/getAnswerResult") {
+      return { ok: true, json: async () => ({ result: 1, data: {} }) };
+    }
     if (url.pathname === "/v2/apis/taskStu/getMyGroupInfo") {
       const taskId = url.searchParams.get("activeId");
       assert.equal(url.searchParams.get("puid"), "123");
@@ -341,4 +344,31 @@ test("Rain Classroom uses desktop logs for ambiguous exercises and legacy cached
   assert.equal(adapter.taskPage({ url: origin + "/v2/web/exercise/42/20/22" }), log);
   const desktop = origin + "/ai-workspace/lms-graph/42/exercise/82?is_chapter=1";
   assert.equal(adapter.taskPage({ url: desktop }), desktop);
+});
+
+test("Chaoxing surveys use the personal answer flag even without a user ID", async t => {
+  const checks = [];
+  const activeList = [1, 2, 3, 4, 5, 6, 7].map(id => ({
+    id, activeType: 14, status: id === 7 ? 2 : 1, nameOne: "问卷", isLook: 1, userStatus: 1
+  }));
+  t.mock.method(globalThis, "fetch", async address => {
+    const url = new URL(address);
+    if (url.pathname.endsWith("/activelist")) {
+      return { ok: true, json: async () => ({ result: 1, data: { activeList } }) };
+    }
+    const id = url.searchParams.get("activeId");
+    checks.push(id);
+    if (id === "5") throw new Error("timeout");
+    const isAnswered = { 1: true, 2: false, 3: "false", 4: true }[id];
+    return { ok: true, json: async () => ({ result: id === "4" ? 0 : 1, data: { isAnswered } }) };
+  });
+  const adapter = chaoxingAdapter.courseTasks;
+  const { rows } = await adapter.readAll({
+    readPage: async () => ({ status: "ok", classes: [{ courseId: "1", classId: "2", fid: "3", name: "实验" }] })
+  });
+  assert.deepEqual(checks, ["1", "2", "3", "4", "5", "6"]);
+  const tasks = rows.map(adapter.normalize);
+  assert.deepEqual(tasks.map(task => task.status), ["done", "todo", "unknown", "unknown", "unknown", "unknown"]);
+  assert.equal(isPending(tasks[0]), false);
+  assert.equal(isPending(tasks[1]), true);
 });
