@@ -2,6 +2,7 @@ import {
   createPlatforms, loadManualTaskStatuses, loadPlatformDetails, loadRainSettings, onPlatformDisconnected,
   rainRegions, refreshDue, storeManualTaskStatus, storeRainSettings
 } from "../backend/platforms.js";
+import { loadRules } from "../backend/task-rules.js";
 import { compareTaskRowsByColumns } from "../backend/task.js";
 import { formatDate, platformCard, platformCardView } from "./platform-card.js";
 import { platformColor, platformIcon } from "./platform-icon.js";
@@ -20,6 +21,7 @@ const taskList = $("task-list");
 const dialog = $("dialog");
 let platforms = [];
 let manual;
+let rules;
 let region = "changjiang";
 let schoolIds = {};
 let view = "all";
@@ -343,7 +345,7 @@ $("mobileSort").onclick = () => {
 function renderTasks(animate = true) {
   const now = Date.now();
   const previousDetail = rows.get(dialog.dataset.task);
-  const all = platforms.flatMap(p => taskRows(p, states.get(p.id).snapshot, manual, now));
+  const all = platforms.flatMap(p => taskRows(p, states.get(p.id).snapshot, manual, now, rules));
   rows = new Map(all.map(row => [row.task.id, row]));
   const pending = all.filter(row => row.metric !== "done");
   const done = all.filter(row => row.metric === "done");
@@ -926,7 +928,8 @@ onPlatformDisconnected(id => {
 });
 
 async function loadDashboard() {
-  const [saved, statuses] = await Promise.all([loadRainSettings(), loadManualTaskStatuses()]);
+  const [saved, statuses, compiled] = await Promise.all([loadRainSettings(), loadManualTaskStatuses(), loadRules()]);
+  rules = compiled;
   manual = statuses;
   schoolIds = saved.rainSchoolIds ?? {};
   if (Object.hasOwn(rainRegions, saved.rainRegion)) region = saved.rainRegion;

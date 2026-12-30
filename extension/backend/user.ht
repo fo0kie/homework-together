@@ -1,0 +1,11 @@
+# 用户规则优先。没有执行 return 时继续检查 builtin.ht。
+# 取消下面相应行的注释即可试用。保留每个代码块的缩进。
+
+# if platform == "pta":
+#     if pta_requiresSubmit:
+#         return todo
+#     if pta_answerRate == 100 and pta_scoreRate == 100:
+#         return done
+
+# if overdueDays > 30:
+#     return hide

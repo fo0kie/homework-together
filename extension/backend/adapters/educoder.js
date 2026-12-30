@@ -204,6 +204,9 @@ export const educoderAdapter = {
           status: task.is_finished === 1 ? "done" : [0, 2].includes(task.is_finished) ? "todo" : "unknown",
           deadline: task.deadline,
           rawStatus: task.btn_text,
+          stageType: task.plan_stage_type,
+          phase: task.status_code,
+          finishCode: task.is_finished,
           url
         });
       }

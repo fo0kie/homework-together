@@ -1,19 +1,70 @@
 // Import on demand from the dashboard console. Never call refresh() or request permissions.
+import { fieldPlatforms } from "./task-fields.js";
+import { suggestName } from "./rule-compiler.js";
+import { classifyTask, compileText, loadRules, ruleFields } from "./task-rules.js";
 import { createAdapters } from "./adapters/registry.js";
 import { createConfiguredAdapter } from "./adapters/configured.js";
 import { readPage } from "./browser.js";
-import { createPlatforms, loadManualTaskStatuses, loadPlatformDetails, loadRainSettings } from "./platforms.js";
-import { applyManualTaskStatus, isPending } from "./task.js";
+import { createPlatforms, loadManualTaskStatuses, loadPlatformConfigs, loadPlatformDetails, loadRainSettings } from "./platforms.js";
+import { isPending } from "./task.js";
+
+export async function compile(source) {
+  const ids = (await loadPlatformConfigs()).map(item => item.id);
+  const result = compileText(source, "preview.ht", ids);
+  if (result.diagnostics.length) console.table(result.diagnostics);
+  return result;
+}
+
+export async function fields(id) {
+  await details(id);
+  return ruleFields(id).map(({ key, name, label, type }) => ({ key, name, label, type }));
+}
+
+async function variables(id) {
+  const ids = [...fieldPlatforms, ...(await loadPlatformConfigs()).map(item => item.id)];
+  if (id !== undefined && !ids.includes(id)) {
+    throw new Error("未知平台 " + id + "，可用平台有 " + ids.join(", "));
+  }
+  const entries = new Map();
+  for (const platform of id === undefined ? ids : [id]) {
+    for (const field of ruleFields(platform)) entries.set(field.name, field);
+  }
+  return entries;
+}
+
+export async function vars(id) {
+  const groups = { common: [] };
+  for (const { platform = "common", name } of (await variables(id)).values()) {
+    if (!Object.hasOwn(groups, platform)) groups[platform] = [];
+    groups[platform].push(name);
+  }
+  return groups;
+}
+
+export async function describe(name) {
+  const entries = await variables();
+  if (typeof name !== "string" || !name) throw new Error("请输入变量名，例如 pta_score。");
+  if (!entries.has(name)) {
+    const similar = suggestName(name, entries.keys());
+    throw new Error("未知变量 " + name + (similar ? "，是否想查询 " + similar + "？" : "，请用 await ht.vars() 查看变量名。"));
+  }
+  const { key, platform = "common", ...info } = entries.get(name);
+  return structuredClone({ name, platform, ...info });
+}
 
 export function help() {
   console.table([
+    { 命令: 'await ht.compile("return default")', 用途: "试编译规则，查看语法树和诊断，不保存" },
     { 命令: "ht.help()", 用途: "查看命令帮助" },
     { 命令: "await ht.platforms()", 用途: "列出平台名称和标识" },
+    { 命令: "await ht.vars()", 用途: '按平台列出变量名，可用 await ht.vars("pta") 只看通用和 PTA 变量' },
+    { 命令: 'await ht.describe("pta_scoreRate")', 用途: "查询变量含义、类型、来源、示例及可用枚举" },
+    { 命令: 'await ht.fields("pta")', 用途: "列出平台可用于分类的字段和类型" },
     { 命令: 'await ht.cache("pta")', 用途: "查看本地缓存，不访问平台" },
     { 命令: 'await ht.inspect("pta")', 用途: "一次读取，查看诊断、任务和待办" },
     { 命令: 'await ht.read("pta")', 用途: "查看适配器原始结果" },
     { 命令: 'await ht.tasks("pta")', 用途: "查看标准化、去重后的任务" },
-    { 命令: 'await ht.pending("pta")', 用途: "查看应用手动标记后的待办" }
+    { 命令: 'await ht.pending("pta")', 用途: "查看应用规则和手动标记后的待办" }
   ]);
   console.log('可将 "pta" 换成其他平台标识。inspect、read、tasks、pending 每次都会重新读取平台，不写入同步缓存。');
 }
@@ -77,35 +128,48 @@ export function read(id) {
   return diagnose(id, false);
 }
 
-export async function tasks(id) {
+async function classified(id) {
   const result = await diagnose(id, true);
-  if (result.status !== "ok") throw new Error(result.message || result.status);
-  for (const warning of result.warnings) console.warn(warning);
-  return result.tasks;
+  if (result.status !== "ok") return result;
+  const [manual, rules] = await Promise.all([loadManualTaskStatuses(), loadRules()]);
+  const now = Date.now();
+  const tasks = [];
+  const pending = [];
+  for (const item of result.tasks) {
+    const { baseline, hidden, resolved } = classifyTask(item, rules, manual.get(item.id), now);
+    tasks.push(baseline);
+    if (!hidden && isPending(resolved)) pending.push(resolved);
+  }
+  return { ...result, tasks, pending };
 }
 
-async function pendingTasks(items) {
-  const manual = await loadManualTaskStatuses();
-  return items.map(task => applyManualTaskStatus(task, manual.get(task.id))).filter(isPending);
+async function checked(id) {
+  const result = await classified(id);
+  if (result.status !== "ok") throw new Error(result.message || result.status);
+  for (const warning of result.warnings) console.warn(warning);
+  return result;
+}
+
+export async function tasks(id) {
+  return (await checked(id)).tasks;
 }
 
 export async function pending(id) {
-  return pendingTasks(await tasks(id));
+  return (await checked(id)).pending;
 }
 
 export async function inspect(id) {
   const start = performance.now();
-  const result = await diagnose(id, true);
+  const result = await classified(id);
   if (result.status !== "ok") {
     console.warn(id, result.status, result.message);
     return result;
   }
-  const pending = await pendingTasks(result.tasks);
   const elapsedMs = Math.round(performance.now() - start);
   console.group(id + " 诊断 · " + elapsedMs + " ms");
   for (const warning of result.warnings) console.warn(warning);
-  console.log("原始任务", result.rows.length, "去重后", result.tasks.length, "应用手动标记后待办", pending.length);
+  console.log("原始任务", result.rows.length, "去重后", result.tasks.length, "应用规则和手动标记后待办", result.pending.length);
   console.table(result.tasks, ["title", "course", "status", "answeredCount", "totalCount", "score", "maxScore"]);
   console.groupEnd();
-  return { ...result, pending, elapsedMs };
+  return { ...result, elapsedMs };
 }

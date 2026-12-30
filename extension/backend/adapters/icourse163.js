@@ -41,6 +41,8 @@ export function parseMoocTerm(term, course) {
     else if (attempts === 0) status = "todo";
     const row = {
       sourceId: String(id), courseId: course.termId, course: course.name, title, kind, status,
+      score: Number.isFinite(score) && score >= 0 ? score : undefined,
+      attempts: Number.isInteger(attempts) && attempts >= 0 ? attempts : undefined,
       deadline: details?.deadline ?? raw?.deadline ?? raw?.endTime,
       url: learnUrl(course.courseId, course.termId, kind, course.schoolShortName)
     };
@@ -51,6 +53,8 @@ export function parseMoocTerm(term, course) {
     else {
       if (previous.status === "unknown") previous.status = row.status;
       previous.deadline ??= row.deadline;
+      previous.score ??= row.score;
+      previous.attempts ??= row.attempts;
     }
     return true;
   }

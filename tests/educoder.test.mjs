@@ -69,6 +69,7 @@ test("Educoder reads mounted learning plans and uses personal completion over cl
   const tasks = result.rows.map(row => educoderAdapter.normalize(row));
   assert.deepEqual(tasks.map(task => [task.title, task.status]), [["尚未完成", "todo"], ["已经完成", "done"]]);
   assert.equal(tasks[0].id, "educoder:www.educoder.net:course1:homework:20");
+  assert.deepEqual(tasks[0].facts, { educoder_rawStatus: "进行中", educoder_stageType: "NormalHomework", educoder_phase: "in_progress", educoder_finishCode: 0 });
   assert.equal(tasks[0].dueAt, Date.parse("2026-12-31T08:00:00+08:00"));
   assert.equal(tasks[0].url, "https://www.educoder.net/classrooms/course1/common_homework/20/detail?from=teaching_plan");
 });

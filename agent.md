@@ -68,6 +68,91 @@ console.table(await ht.platforms())
 const report = await ht.inspect("pta")
 ```
 
-一次 inspect 只执行一轮读取。成功后查看 report.rows（适配器输出）、report.tasks（标准化去重）和 report.pending（应用手动标记后的待办）。先检查 report.status 和 report.warnings，失败时没有待办统计。分享日志前请遮挡个人信息和成绩。
+一次 inspect 只执行一轮读取。成功后查看 report.rows（适配器输出）、report.tasks（去重并计算默认分类）和 report.pending（应用用户规则和手动标记后的待办）。先检查 report.status 和 report.warnings，失败时没有待办统计。分享日志前请遮挡个人信息和成绩。
 
 单独调用 await ht.read("pta")、await ht.tasks("pta") 或 await ht.pending("pta") 都会重新访问平台。后两者遇到读取失败会抛错。只查看最近缓存用 await ht.cache("pta")。
+
+## 任务分类字段
+
+在看板控制台导入调试模块后，可按平台查看分类字段清单和缓存样本。字段清单来自 `extension/backend/task-fields.js`，列出的是适配器支持的字段，不保证每条任务都有值。
+
+```js
+await ht.vars()                  // 所有平台，通用变量只列一次
+await ht.vars("pta")             // common 和 pta 两组
+await ht.describe("pta_scoreRate")
+await ht.describe("kind")        // values 中列出任务类型
+console.table(await ht.fields("pta"))
+const snapshot = await ht.cache("pta")
+console.table(snapshot?.tasks.map(t => ({ title: t.title, defaultStatus: t.defaultStatus, ...t.facts })))
+```
+
+vars 和 describe 返回可直接展开的对象。两者只需读取本地平台配置，不依赖网站授权或已同步的任务。describe 使用规则变量名，例如 pta_score，不加 facts. 前缀。source 区分 raw（平台字段）、normalized（标准化字段）和 derived（计算字段）。nullable 表示字段是否可能缺失，example 是示例数据，values 只列已知的枚举含义。
+
+通用字段为平台、标题、课程、类型、默认状态、截止时间、截止提示和平台截止标记。快照保留适配器提供的基础状态，不写入规则执行结果。用户规则中的 `defaultStatus` 是本轮内置分类结果。旧快照仍可用原有 `status`，下一次成功同步后才有新增字段。
+
+| 平台 | facts 中可用的信息 | 使用限制 |
+| --- | --- | --- |
+| 学习通 chaoxing | 状态原文、归档、活动类型及全班状态、问卷已答、参与状态、提交记录数、个人及小组提交时间 | 活动进行中不代表个人未交。仅限当前同步的活动类型。 |
+| 中国大学 MOOC icourse163 | 个人得分、尝试次数 | 零分有效，未提供满分时无法计算得分率。 |
+| 雨课堂 yuketang | 活动类型、已完成数、进度总数 | 同名章节无法唯一关联时缺少进度。完成数不等于正确题数。 |
+| 头歌 educoder | 按钮文本、任务类型、班级阶段、个人完成码 | 分组独立列表的完成码来自个人未交标记。 |
+| 智慧树 zhihuishu | 翻转课的考试参与和补考标记、智慧课程的状态与提交模式、AI 智课的完成评分回复重做标记、共享课的退回互评和考试模式等 | 先按 zhihuishu_courseType 区分 flip、smart、agent、shared，状态码含义各不相同。 |
+| PTA pta | 答题状态、开考、结束或交卷、手动交卷提示、题数、得分、满分、题目集关闭和个人截止时间 | 读取所有题目集，由适配器跳过已关闭项。pta_ended 包含自然结束，不能据此断定主动交卷。 |
+
+平台特有分类字段使用 `facts.<平台代号>_<字段名>`，例如 `facts.pta_score` 和 `facts.icourse163_score`。通用字段保持原名，旧缓存下次成功同步后更新。
+
+facts 只收录字段清单允许的标量。缺失值不等同于零或否。时间戳使用毫秒。比例、距截止时间和逾期天数应在匹配时计算。平台截止标记仅表示读取到截止提示，实际逾期判断还要考虑截止时间。自定义平台可保留选择器读取的状态原文。
+
+## 任务分类规则
+
+在 [user.ht](extension/backend/user.ht) 写用户规则，保存后刷新看板或重新打开侧栏。每个页面只加载并编译一次。每轮分类先对每条任务执行一次 [builtin.ht](extension/backend/builtin.ht)，生成当前默认状态。有效的手动标记优先，否则按顺序执行 user.ht。第一条 return 结束用户规则。未命中或执行 `return default` 时直接复用本轮默认结果。内置规则里的 `return default` 沿用适配器提供的状态。
+
+```python
+# 手动交卷的例外要放在前面
+if platform == "pta":
+    if pta_requiresSubmit:
+        return todo
+    elif pta_answerRate == 100:
+        if pta_scoreRate == 100:
+            return done
+        else:
+            return unknown
+
+if kind in ["homework", "quiz"] and "选做" in title:
+    return hide
+```
+
+- 用空格缩进，建议每层 4 个空格。每行一条语句，支持空行、行尾注释、单双引号、数字、布尔值 True/False（也接受小写）。不支持变量赋值、循环、函数调用和任意脚本。
+- 支持嵌套 if / elif / else。条件支持括号、比较符 `== != < <= > >=`、`in` 和 `not in`（字符串包含或字面量列表）、`is None` 和 `is not None`。逻辑运算优先级从高到低为 not、and、or，支持短路。每次比较仅使用一个比较符，范围用 and 组合。
+- `console.table(await ht.fields("pta"))` 的 name 是规则中的字段名，key 是数据路径。直接写 `pta_score`，不要加 `facts.`。平台专属字段在其他平台上为未知。建议先限定平台，特别是判断缺失值时。
+- 缺失字段和空文本视为未知。普通比较遇到未知值时结果仍是未知，not 也不会让它变真。if 只在结果为真时进入对应分支。零分和 False 均有效。时间戳用毫秒。
+- `pta_answerRate`、`pta_scoreRate`、`yuketang_completionRate` 用百分数，满分写 100。分子缺失或分母无效时比例未知。`overdue` 根据精确截止时间或已截止提示判断。`overdueDays` 和 `remainingHours` 分别只在已逾期和未逾期时按精确截止时间计算，保留小数。倒计时估算不参与这两项。
+- 动作为 `todo`（待完成）、`unknown`（待确认）、`done`（已完成）、`submitted`（已提交）、`hide`（隐藏）、`default`（采用默认分类）。逾期随时间判断。已完成和隐藏均不进入待办统计。规则仅作用于同步到缓存的任务，不改写原始快照。
+- 文件出现 Error 时整份文件不执行，另一份仍可用。两份都不可用时沿用适配器返回的状态。控制台显示文件名、行列和错误码。E001 字段不存在，E002 类型错误，E003 语法错误。每次报告首个阻断错误。
+- Warning 不阻止执行。W001 提示重复条件或简单范围遮蔽，W002 提示不可达代码，W003 提示平台冲突，W004 提示矛盾条件，W005 提示百分比越界。静态检查仅覆盖可直接识别的模式，不保证发现所有冲突。
+
+### PTA 默认分类
+
+PTA 同步仅保留题数、分数和开考标记等信息，基础状态为待确认。看板和调试模块在分类时共用同一入口。修改规则后刷新看板就能用已有信息重算，不需要重新访问 PTA。旧缓存缺少开考标记时沿用原状态；内置规则不可用时新读取的 PTA 任务保留为待确认。
+
+PTA 的已结束和已交卷都沿用 submitted，优先于手动交卷提醒。提醒和明确未开考都返回 todo。总题数有效时，未答完返回 todo，全部作答且实际满分大于零、得分等于满分时返回 done，其余返回 unknown。适配器直接跳过已关闭题目集，个人截止时间和统一关闭时间取较早者。
+
+### 控制台试编译
+
+```js
+const ht = await import("./backend/debug.js")
+const program = await ht.compile(`if platform == "pta" and pta_score >= 60:
+    return done
+return unknown`)
+console.table(program.diagnostics)
+console.log(program.ast)
+program.run?.({ platform: "pta", facts: { pta_score: 75 } })
+```
+
+试编译只执行传入的文本，不读写正式规则，也不调用网站。run 返回命中的文件与行号、动作，未执行 return 时返回 undefined。试编译用户规则时，可将 `await ht.tasks("pta")` 返回的单条任务传给 run，其中包含当前内置默认状态。`ht.cache("pta")` 只返回原始同步快照，`ht.pending("pta")` 与看板采用相同的分类判断。
+
+### 从文本到执行
+
+1. [rule-parser.js](extension/backend/rule-parser.js) 把每行拆为带行列的词元，按缩进和表达式优先级生成抽象语法树。每组 if 和其 elif、else 共享一个分支列表。
+2. [rule-compiler.js](extension/backend/rule-compiler.js) 绑定字段，检查类型和分支覆盖。将每个条件和代码块编译成可复用的函数，不使用 eval 或 Python 运行环境。
+3. [task-rules.js](extension/backend/task-rules.js) 加载两个文件并复用编译结果。执行时按顺序检查任务，一旦遇到返回值就停止，再交给现有看板计算展示状态。

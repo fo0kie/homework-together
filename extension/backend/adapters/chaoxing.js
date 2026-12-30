@@ -152,7 +152,7 @@ function coursePage(courseId, classId, pageHeader) {
 
 function normalize(row) {
   const task = normalizeTask("chaoxing", { ...row, entryUrl }, host => host.endsWith(".chaoxing.com"));
-  if (row.kind === "course_task") task.status = row.status;
+  if (row.kind === "course_task") return { ...task, status: row.status, defaultStatus: row.status };
   return task;
 }
 
@@ -211,6 +211,7 @@ export function parseChaoxingCourseTasks(data, course) {
       title,
       kind: "course_task",
       activityType,
+      activityStatus: activity.status,
       status: "unknown",
       deadline: activity.endTime,
       deadlineText: String(activity.nameFour ?? "").replace(/^剩余\s*[:：]\s*/, "剩余"),
@@ -236,24 +237,28 @@ async function readSurveyStatus(activeId) {
   }
 }
 
-async function isCourseTaskSubmitted(taskId, userId) {
-  const params = new URLSearchParams({ activeId: taskId, puid: userId, fromDetail: "1" });
+async function readAssignmentStatus(task, userId) {
+  const params = new URLSearchParams({ activeId: task.sourceId, puid: userId, fromDetail: "1" });
   try {
     const response = await fetch(courseTaskSubmissionUrl + "?" + params, {
       credentials: "include",
       signal: AbortSignal.timeout(8000)
     });
-    if (!response.ok) return false;
+    if (!response.ok) return;
     const { result, data } = await response.json();
-    const attendance = data?.pptUserAttend;
-    // The activity list status is shared by the class. A submission has a
-    // submitted attendance record and a commit or a submission timestamp.
-    return Number(result) === 1 && Number(attendance?.status) === 3 &&
-      (Number(data.commitLogCount) > 0 ||
-        exactDeadline(attendance.submittime) != null ||
-        exactDeadline(data.taskGroupInfo?.submitTime) != null);
+    if (Number(result) !== 1 || !data) return;
+    const attendance = data.pptUserAttend;
+    task.attendanceStatus = attendance?.status;
+    task.commitCount = data.commitLogCount;
+    task.submittedAt = exactDeadline(attendance?.submittime);
+    task.groupSubmittedAt = exactDeadline(data.taskGroupInfo?.submitTime);
+    // A class-wide activity state alone does not establish personal submission.
+    if (Number(task.attendanceStatus) === 3 &&
+        (Number(task.commitCount) > 0 || task.submittedAt != null || task.groupSubmittedAt != null)) {
+      task.status = "done";
+    }
   } catch {
-    return false;
+    // Leave the personal status unknown if the detail request fails.
   }
 }
 
@@ -273,8 +278,9 @@ async function readCourseTasks(course, userId) {
     const check = chaoxingActivityTypes[task.activityType].checkSubmission;
     if (check === "survey") {
       task.status = await readSurveyStatus(task.sourceId);
-    } else if (check === "assignment" && userId && await isCourseTaskSubmitted(task.sourceId, userId)) {
-      task.status = "done";
+      if (task.status !== "unknown") task.isAnswered = task.status === "done";
+    } else if (check === "assignment" && userId) {
+      await readAssignmentStatus(task, userId);
     }
   }
   return result;
@@ -398,6 +404,7 @@ export const chaoxingAdapter = {
       const detail = source.workDetails[row.url];
       row.url = workLinks.get(row.courseId + ":" + row.sourceId) ?? row.url;
       if (!detail) continue;
+      row.archived = detail.archived;
       if (detail.archived) {
         row.status = "archived";
         continue;

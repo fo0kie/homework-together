@@ -1,0 +1,20 @@
+# 已结束优先于交卷提醒，交卷提醒优先于满分。
+if platform == "pta":
+    if pta_ended:
+        return submitted
+    if pta_requiresSubmit or pta_started == False:
+        return todo
+
+    # 旧缓存可能没有开考标记，沿用其原有状态。
+    if pta_started is None:
+        return default
+
+    if pta_totalCount > 0:
+        if pta_answeredCount < pta_totalCount:
+            return todo
+        if pta_answeredCount == pta_totalCount and pta_maxScore > 0 and pta_score == pta_maxScore:
+            return done
+    return unknown
+
+# 其他平台仍由适配器提供默认状态。
+return default

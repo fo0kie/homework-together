@@ -54,6 +54,9 @@ export function parseRainCourse(course, activities, chapters, progress, origin, 
       title,
       kind: isPaper && /考试|期末|期中/.test(title) ? "exam" : /测验|小测/.test(title) ? "quiz" : "homework",
       status,
+      activityType: Number(task.type),
+      completedCount: record?.done,
+      totalCount: record?.total,
       deadline: Number(leaf?.score_deadline) > 0 ? leaf.score_deadline : content?.score_d,
       url
     });

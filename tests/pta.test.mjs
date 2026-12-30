@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { classifyTask, compileText } from "../extension/backend/task-rules.js";
 import { ptaAdapter } from "../extension/backend/adapters/pta.js";
 import { syncPlatform } from "../extension/backend/sync.js";
 import { chromePath, openDashboard } from "./dashboard-browser.mjs";
 
+const builtin = compileText(await readFile(new URL("../extension/backend/builtin.ht", import.meta.url), "utf8"), "builtin.ht").run;
 const set = { sourceId: "2099000000000000001", title: "练习", started: true, deadline: "2026-12-31 11:10" };
 const full = { status: "ok", answeredCount: 5, totalCount: 5, score: 85, maxScore: 85 };
 
@@ -17,12 +20,61 @@ test("PTA uses personal deadlines, actual full marks, progress and submission re
     const result = await ptaAdapter.readAll({ readPage: async (_url, _reader, [view]) => view === "list"
       ? { status: "ok", sets: [set] }
       : { ...full, deadline: "2026/12/30 10:00:00", ...changes } });
-    const task = ptaAdapter.normalize(result.rows[0]);
+    const { baseline: task } = classifyTask(ptaAdapter.normalize(result.rows[0]), { builtin });
     assert.equal(task.status, expected);
+    assert.equal(task.defaultStatus, expected);
+    assert.equal(task.facts.pta_score, task.score);
+    assert.equal(task.facts.pta_personalDueAt, task.dueAt);
+    assert.equal(task.facts.pta_closesAt, Date.parse("2026-12-31T11:10:00+08:00"));
     assert.equal(task.dueAt, Date.parse("2026-12-30T10:00:00+08:00"));
     assert.equal(task.url, "https://pintia.cn/problem-sets/" + set.sourceId + "/exam");
     assert.equal(task.score, changes.score === null ? undefined : changes.score ?? 85);
   }
+});
+
+test("PTA built-in rules preserve priorities, missing values, old caches and user overrides", async () => {
+  const user = compileText("if defaultStatus == 'done':\n    return todo").run;
+  const stop = compileText("return default").run;
+  for (const [changes, expected] of [
+    [{ ended: true, requiresSubmit: true }, "submitted"],
+    [{ requiresSubmit: true }, "todo"],
+    [{ answeredCount: 0, score: 0 }, "todo"],
+    [{ answeredCount: 6 }, "unknown"],
+    [{ answeredCount: undefined }, "unknown"],
+    [{ totalCount: 0, answeredCount: 0 }, "unknown"],
+    [{ score: 85, maxScore: undefined }, "unknown"],
+    [{ score: 0, maxScore: 0 }, "unknown"],
+    [{ score: 82.5, maxScore: 82.5 }, "done"]
+  ]) {
+    const { rows } = await ptaAdapter.readAll({ readPage: async (_url, _reader, [view]) =>
+      view === "list" ? { status: "ok", sets: [set] } : { ...full, ...changes } });
+    const item = ptaAdapter.normalize(rows[0]);
+    assert.equal(item.defaultStatus, "unknown");
+    assert.equal(classifyTask(item, { builtin }).resolved.status, expected);
+    assert.equal(classifyTask(item, { user: stop, builtin }).resolved.status, expected);
+    assert.equal(classifyTask(item, { user, builtin }).resolved.status, expected === "done" ? "todo" : expected);
+    assert.equal(classifyTask(item, { builtin }, "done").resolved.status, expected === "unknown" ? "done" : expected);
+  }
+  const legacy = { platform: "pta", status: "done" };
+  assert.equal(classifyTask(legacy, { builtin }).resolved, legacy);
+});
+
+test("PTA sync stores facts without executing rules and can reclassify one frozen snapshot", async () => {
+  const readPage = async (_url, _reader, [view]) => view === "list" ? { status: "ok", sets: [set] } : full;
+  const snapshot = await syncPlatform(ptaAdapter, { readPage }, { get: async () => ({}), set: async () => {} });
+  const cached = Object.freeze(snapshot.tasks[0]);
+  assert.equal(cached.status, "unknown");
+  assert.equal(cached.facts.pta_score, 85);
+  const user = compileText("if defaultStatus == 'done':\n    return todo").run;
+  let calls = 0;
+  const counted = (...args) => { calls++; return builtin(...args); };
+  const result = classifyTask(cached, { builtin: counted, user });
+  assert.equal(calls, 1);
+  assert.equal(result.baseline.status, "done");
+  assert.equal(result.resolved.status, "todo");
+  assert.equal(result.resolved.defaultStatus, "done");
+  assert.equal(classifyTask(cached, { builtin: compileText("return submitted").run, user }).resolved.status, "submitted");
+  assert.equal(cached.defaultStatus, "unknown");
 });
 
 test("PTA keeps long-term practice, skips closed sets and never visits unstarted exams", async () => {
@@ -33,7 +85,34 @@ test("PTA keeps long-term practice, skips closed sets and never visits unstarted
   assert.equal(result.rows.length, 1);
   const task = ptaAdapter.normalize(result.rows[0]);
   assert.equal(task.dueAt, null);
-  assert.equal(task.status, "todo");
+  assert.equal(classifyTask(task, { builtin }).resolved.status, "todo");
+});
+
+const closed = { sourceId: "2099305220060672000", title: "历史练习", closed: true, rawStatus: "已关闭" };
+const current = { sourceId: "2099305220060672001", title: "当前练习", closed: false, rawStatus: "已开放" };
+
+test("PTA reads all first, joins active flags by exact ID, skips before details and stores only selected tasks", async () => {
+  const requests = [];
+  const readPage = async url => {
+    requests.push(url);
+    if (url.endsWith("/all")) return { status: "ok", sets: [closed, current] };
+    if (url.endsWith("/active")) return { status: "ok", sets: [{ ...current, started: true }] };
+    return { status: "ok", answeredCount: 5, totalCount: 5, score: 85, maxScore: 85 };
+  };
+  const result = await ptaAdapter.readAll({ readPage });
+  assert.deepEqual(requests, ["https://pintia.cn/problem-sets/all", "https://pintia.cn/problem-sets/active",
+    "https://pintia.cn/problem-sets/2099305220060672001/exam/overview"]);
+  assert.equal(classifyTask(ptaAdapter.normalize(result.rows[0]), { builtin }).resolved.status, "done");
+  const saved = {};
+  const snapshot = await syncPlatform(ptaAdapter, { readPage }, {
+    get: async () => saved, set: async items => Object.assign(saved, items)
+  });
+  assert.equal(snapshot.tasks.length, 1);
+  assert.ok(!JSON.stringify(saved).includes(closed.title));
+  const partial = await syncPlatform(ptaAdapter, { readPage: async url =>
+    url.endsWith("/all") ? { status: "ok", sets: [current] } : { status: "partial" } },
+  { get: async () => saved, set: async items => Object.assign(saved, items) });
+  assert.deepEqual(partial.tasks, snapshot.tasks);
 });
 
 test("PTA keeps an unreadable exam and preserves the snapshot on incomplete lists or login loss", async () => {
@@ -88,9 +167,15 @@ test("PTA browser reader handles pagination, mixed question types, promotion lin
         }
         return reader(view);
       } });
-      return result.rows.map(ptaAdapter.normalize);
+      const { classifyTask, loadRules } = await import("./backend/task-rules.js");
+      const rules = await loadRules();
+      return result.rows.map(row => classifyTask(ptaAdapter.normalize(row), rules).resolved);
     });
     assert.equal(tasks.length, 2);
+    assert.equal(tasks[0].facts.pta_rawStatus, "答题中");
+    assert.equal(tasks[0].facts.pta_ended, false);
+    assert.equal(tasks[1].facts.pta_started, false);
+    assert.equal(tasks[1].facts.pta_ended, undefined);
     assert.deepEqual([tasks[0].title, tasks[0].course, tasks[0].status], ["数组练习", "数据结构", "done"]);
     assert.deepEqual([tasks[0].answeredCount, tasks[0].totalCount, tasks[0].score, tasks[0].maxScore], [5, 5, 85, 85]);
     assert.deepEqual([tasks[1].title, tasks[1].course, tasks[1].dueAt], ["自主练习", "PTA 其他题目集", null]);

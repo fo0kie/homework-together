@@ -1,3 +1,4 @@
+import { pickTaskFacts } from "../task-fields.js";
 import { normalizeTask } from "../task.js";
 import { formatZhihuishuAgentTask, readZhihuishuAgentPage } from "./zhihuishu-agent.js";
 import { formatZhihuishuFlipTask, readZhihuishuFlipPage } from "./zhihuishu-flip.js";
@@ -249,7 +250,14 @@ export const zhihuishuAdapter = {
         if (result.status !== "ok") return { ...result, message: `${course.name}：${result.message || "未读取到任务。"}` };
 
         if (course.view === "smart") course.mapUid = numericId(result.mapUid) || course.mapUid;
-        const tasks = result.tasks.map(task => format(course, task)).filter(Boolean);
+        const tasks = result.tasks.map(task => {
+          const row = format(course, task);
+          if (!row) return;
+          return {
+            ...row, ...pickTaskFacts(id, task), courseType: course.view, activityType: task.type,
+            statusCode: task.status ?? task.examStatus ?? task.state
+          };
+        }).filter(Boolean);
         if (tasks.some(task => !task.sourceId || !task.title)) {
           return { status: "partial", message: `${course.name}有任务缺少标题或标识。` };
         }

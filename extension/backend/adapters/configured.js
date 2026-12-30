@@ -1,5 +1,12 @@
 import { normalizeTask } from "../task.js";
 
+export const platformConfigsKey = "configured-platforms";
+
+export async function loadPlatformConfigs() {
+  const saved = await chrome.storage.local.get(platformConfigsKey);
+  return saved[platformConfigsKey] ?? [];
+}
+
 async function readConfiguredPage(config, origin) {
   const { selectors, taskIdAttribute, kind } = config;
 

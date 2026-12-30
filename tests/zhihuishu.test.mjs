@@ -103,10 +103,30 @@ test("Wisdom Tree merges the two course families with distinct statuses, dates a
   assert.equal(result.status, "ok");
   const [graded, homework, exam] = result.rows.map(row => zhihuishuAdapter.normalize(row));
   assert.equal(graded.status, "done");
+  assert.deepEqual(graded.facts, { zhihuishu_courseType: "flip", zhihuishu_statusCode: 4 });
+  assert.deepEqual(exam.facts, { zhihuishu_courseType: "smart", zhihuishu_activityType: 2, zhihuishu_statusCode: 0 });
   assert.equal(graded.url, "https://hiexam.zhihuishu.com/atHomeworkExam/stu/homeworkQ/homeworkDetail/1/homeworkDetail/6/7/101");
   assert.notEqual(homework.id, graded.id);
   assert.deepEqual([homework.kind, homework.status, homework.dueAt],
     ["homework", "todo", Date.parse("2027-01-06T22:59:00+08:00")]);
   assert.deepEqual([exam.kind, exam.status, exam.dueAt], ["exam", "todo", Date.parse("2027-01-06T23:59:00+08:00")]);
   assert.equal(exam.url, smart + "?taskType=2&mapUid=1580600588868688454&activeKey=TaskAndExam");
+});
+
+test("Wisdom Tree retains only classification fields for agent and shared courses", async () => {
+  const result = await zhihuishuAdapter.readAll({ readPage: async (_url, _reader, [view]) => {
+    if (view === "courses") return {
+      status: "ok", flip: [], smart: [],
+      agent: [{ courseId: "A", name: "智课", url: "https://hike-teaching-center.polymas.com/stu-hike/agent-course-full/A/stu/task" }],
+      shared: [{ courseId: 2, recruitId: 3, name: "共享课" }]
+    };
+    const task = view === "agent"
+      ? { type: 7, topicId: "abc", title: "讨论", isUserReplied: "0", content: "不要缓存" }
+      : { sourceId: "5", examName: "测验", flag: 1, state: "0", backStatus: 1, examMode: "online" };
+    return { status: "ok", tasks: [task] };
+  } });
+  assert.deepEqual(result.rows.map(row => zhihuishuAdapter.normalize(row).facts), [
+    { zhihuishu_courseType: "agent", zhihuishu_activityType: 7, zhihuishu_isUserReplied: false },
+    { zhihuishu_courseType: "shared", zhihuishu_flag: 1, zhihuishu_statusCode: 0, zhihuishu_backStatus: 1, zhihuishu_examMode: "online" }
+  ]);
 });

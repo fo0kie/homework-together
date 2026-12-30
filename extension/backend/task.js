@@ -1,3 +1,5 @@
+import { taskFacts } from "./task-fields.js";
+
 const statusRules = [
   ["needs_action", /待重做|需重做|需重交|已退回|被退回|被打回|待互评|未通过/],
   ["todo", /未提交|未交|未作答|未答题|未参加|待提交|待交|待做|待完成|未完成|进行中|待开始|未开始|未答/],
@@ -10,7 +12,7 @@ export function taskStatus(text = "") {
 }
 
 function reportsExpired(text) {
-  return /^(已截止|已逾期|已过期)$/.test(text?.trim() ?? "");
+  return typeof text === "string" && /^(已截止|已逾期|已过期)$/.test(text.trim());
 }
 
 export function exactDeadline(value) {
@@ -38,13 +40,16 @@ export function normalizeTask(platform, row, allowsLinkHost = () => false) {
     (url.hostname === base.hostname || allowsLinkHost(url.hostname));
   const expired = reportsExpired(row.rawStatus) || reportsExpired(row.deadlineText);
   const status = row.status ?? taskStatus(row.rawStatus);
+  const defaultStatus = status === "unknown" && expired ? "todo" : status;
   return {
     id: [platform, base.hostname, row.courseId, row.kind, row.sourceId].join(":"),
     platform,
     course: row.course || "平台任务",
     title: row.title,
     kind: row.kind,
-    status: status === "unknown" && expired ? "todo" : status,
+    status: defaultStatus,
+    defaultStatus,
+    facts: taskFacts(platform, row),
     expired,
     dueAt: exactDeadline(row.deadline) ?? exactDeadline(row.deadlineText),
     deadlineText: row.deadlineText || "",

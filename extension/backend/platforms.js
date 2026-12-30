@@ -1,12 +1,12 @@
 import { createAdapters } from "./adapters/registry.js";
-import { createConfiguredAdapter } from "./adapters/configured.js";
+import { createConfiguredAdapter, loadPlatformConfigs, platformConfigsKey } from "./adapters/configured.js";
 import { readPage } from "./browser.js";
 import { snapshotKey, syncPlatform } from "./sync.js";
 
 export { rainRegions } from "./adapters/registry.js";
+export { loadPlatformConfigs };
 
 const manualTaskStatusPrefix = "task-status:";
-const platformConfigsKey = "configured-platforms";
 const platformProfilesKey = "built-in-platform-profiles";
 const disconnectedPrefix = "platform-disconnected:";
 
@@ -24,11 +24,6 @@ export function onPlatformDisconnected(listener) {
       if (key.startsWith(disconnectedPrefix) && change.newValue === true) listener(key.slice(disconnectedPrefix.length));
     }
   });
-}
-
-export async function loadPlatformConfigs() {
-  const saved = await chrome.storage.local.get(platformConfigsKey);
-  return saved[platformConfigsKey] ?? [];
 }
 
 export async function savePlatformConfig(config, editing = false) {

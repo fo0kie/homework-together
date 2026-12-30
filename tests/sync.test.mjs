@@ -250,6 +250,10 @@ test("Chaoxing checks personal submissions for active course assignments in thei
     ["问卷", "unknown"]
   ]);
   const survey = snapshot.tasks.at(-1);
+  assert.deepEqual(snapshot.tasks[1].facts, { chaoxing_activityType: 35, chaoxing_activityStatus: 1, chaoxing_attendanceStatus: 3, chaoxing_commitCount: 1 });
+  assert.equal(snapshot.tasks[3].facts.chaoxing_submittedAt, endTime);
+  assert.equal(snapshot.tasks[4].defaultStatus, "unknown");
+  assert.equal(snapshot.tasks[4].facts.chaoxing_attendanceStatus, undefined);
   assert.equal(survey.kind, "course_task");
   assert.equal(survey.dueAt, endTime);
   assert.equal(isPending(survey), true);
@@ -297,6 +301,8 @@ test("missing Chaoxing deadlines stay pending unless there is evidence of expiry
   assert.equal(isPending(submitted), false);
   const archived = normalizeTask("chaoxing", { ...row, status: "archived", rawStatus: "未提交" });
   assert.equal(isPending(archived), false);
+  assert.deepEqual(archived.facts, { chaoxing_rawStatus: "未提交" });
+  assert.equal(archived.defaultStatus, "archived");
 });
 
 test("MOOC merges duplicate exams and recognizes a zero score as graded", () => {
@@ -312,6 +318,8 @@ test("MOOC merges duplicate exams and recognizes a zero score as graded", () => 
   assert.equal(data.rows.find(row => row.kind === "homework").status, "todo");
   assert.equal(data.rows.find(row => row.kind === "exam").status, "done");
   assert.equal(data.rows.find(row => row.kind === "exam").deadline, 1796227140000);
+  const normalized = data.rows.map(row => normalizeTask("icourse163", { ...row, entryUrl: row.url }));
+  assert.deepEqual(normalized.map(task => task.facts), [{ icourse163_attempts: 0 }, { icourse163_score: 0 }]);
   assert.equal(parseMoocTerm({}, {name: "数学"}).status, "partial");
 });
 
@@ -329,6 +337,10 @@ test("Rain Classroom reads both homework channels and leaves unclear progress vi
     33
   );
   assert.deepEqual(data.rows.map(({ kind, status }) => [kind, status]), [["exam", "done"], ["homework", "unknown"]]);
+  const tasks = data.rows.map(createYuketangAdapter().normalize);
+  assert.deepEqual(tasks.map(task => task.facts), [
+    { yuketang_activityType: 5, yuketang_completedCount: 1, yuketang_totalCount: 1 }, { yuketang_activityType: 19 }
+  ]);
   assert.match(data.rows[0].url, /\/v2\/web\/exam\/42\/91$/);
   assert.equal(data.rows[1].url, "https://changjiang.yuketang.cn/ai-workspace/lms-graph/42/exercise/82?is_chapter=1");
 });
@@ -369,6 +381,20 @@ test("Chaoxing surveys use the personal answer flag even without a user ID", asy
   assert.deepEqual(checks, ["1", "2", "3", "4", "5", "6"]);
   const tasks = rows.map(adapter.normalize);
   assert.deepEqual(tasks.map(task => task.status), ["done", "todo", "unknown", "unknown", "unknown", "unknown"]);
+  assert.deepEqual(tasks.slice(0, 3).map(task => task.facts.chaoxing_isAnswered), [true, false, undefined]);
   assert.equal(isPending(tasks[0]), false);
   assert.equal(isPending(tasks[1]), true);
+});
+
+test("task facts keep valid zeroes and omit missing, invalid and unrelated values", () => {
+  const task = normalizeTask("pta", {
+    entryUrl: "https://pintia.cn/", sourceId: "1", title: "练习", status: "unknown",
+    score: 0, maxScore: " ", answeredCount: null, totalCount: NaN, started: false,
+    activityType: 14, rawStatus: { text: "答题中" }, userId: "123"
+  });
+  assert.deepEqual(task.facts, { pta_score: 0, pta_started: false });
+  const manual = applyManualTaskStatus(task, "done");
+  assert.equal(manual.status, "done");
+  assert.equal(manual.defaultStatus, "unknown");
+  assert.deepEqual(manual.facts, task.facts);
 });

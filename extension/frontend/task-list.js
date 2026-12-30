@@ -1,4 +1,5 @@
-import { applyManualTaskStatus, deadlineTimestamp, isOverdue, isPending } from "../backend/task.js";
+import { classifyTask } from "../backend/task-rules.js";
+import { deadlineTimestamp, isPending } from "../backend/task.js";
 import { $, make, icon, link, showDialog } from "./ui.js";
 import { platformIcon } from "./platform-icon.js";
 import { formatDate } from "./platform-card.js";
@@ -26,13 +27,13 @@ function relativeTime(delta, days, overdue) {
   return (delta < 0 ? "已逾期 " : "剩余 ") + duration.join(" ");
 }
 
-export function taskRows(platform, snapshot, manual, now) {
+export function taskRows(platform, snapshot, manual, now, rules) {
   const rows = [];
-  for (const task of snapshot?.tasks ?? []) {
-    const resolved = applyManualTaskStatus(task, manual.get(task.id));
+  for (const original of snapshot?.tasks ?? []) {
+    const { task, resolved, hidden, overdue } = classifyTask(original, rules, manual.get(original.id), now);
+    if (hidden) continue;
     const done = resolved !== task && resolved.status === "done";
     if (!done && !isPending(resolved)) continue;
-    const overdue = isOverdue(resolved, now);
     const metric = done ? "done" : resolved.status === "unknown" ? "unknown" : overdue ? "overdue" : "todo";
     const action = task.status === "needs_action";
     const status = done ? "已完成" : metric === "unknown" ? "待确认" :

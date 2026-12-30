@@ -1,7 +1,8 @@
 import { exactDeadline, normalizeTask } from "../task.js";
 
 const origin = "https://pintia.cn";
-const entryUrl = origin + "/problem-sets/active";
+const entryUrl = origin + "/problem-sets/all";
+const activeUrl = origin + "/problem-sets/active";
 
 // Executed in an isolated tab. Only follow pagination and the score tab.
 export async function readPtaPage(view) {
@@ -43,10 +44,12 @@ export async function readPtaPage(view) {
         const group = value.match(/来源用户组\s*[:：]\s*(.*?)(?:[（(](?:班级|邀请)[）)]|\s+(?:已开考|未开考|已开放|未开放|已关闭)|$)/);
         const deadline = value.match(/关闭\s*[:：]?\s*((?:\d{4}-)?\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)/)?.[1];
         if (!title || sets.has(sourceId)) return partial("PTA 题目集缺少标题或重复。");
+        const labels = value.slice(title.length);
         sets.set(sourceId, {
           sourceId, title, course: group?.[1].trim() || "PTA 其他题目集", deadline,
-          started: value.includes("已开考"), closed: value.includes("已关闭"),
-          unstarted: /未开考|未开放/.test(value)
+          rawStatus: labels.match(/已开考|未开考|未开放|已开放|已关闭/)?.[0],
+          started: labels.includes("已开考"), closed: labels.includes("已关闭"),
+          unstarted: /未开考|未开放/.test(labels)
         });
       }
       if (sets.size < total) {
@@ -62,9 +65,10 @@ export async function readPtaPage(view) {
 
   const info = compact(document.body);
   const deadline = info.match(/答题结束时间\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)/)?.[1];
-  const ended = /答题信息\s*(已结束|已交卷)/.test(info);
+  const rawStatus = info.match(/答题信息\s*(已结束|已交卷|答题中|未开始)/)?.[1];
+  const ended = rawStatus === "已结束" || rawStatus === "已交卷";
   const requiresSubmit = /必须手动交卷|待交卷|请手动交卷/.test(info);
-  const result = { status: "ok", deadline, ended, requiresSubmit };
+  const result = { status: "ok", deadline, rawStatus, ended: rawStatus ? ended : undefined, requiresSubmit };
   function tableRows(label) {
     const table = [...document.querySelectorAll("table")].find(el => compact(el).includes(label));
     return table && [...table.rows].map(row => [...row.cells].map(compact));
@@ -91,16 +95,6 @@ export async function readPtaPage(view) {
   return result;
 }
 
-function taskState(set, detail) {
-  if (detail.ended) return "submitted";
-  if (detail.requiresSubmit) return "todo";
-  if (!set.started) return set.unstarted ? "todo" : "unknown";
-  if (!(detail.totalCount > 0)) return "unknown";
-  if (detail.answeredCount < detail.totalCount) return "todo";
-  return detail.answeredCount === detail.totalCount && detail.maxScore > 0 && detail.score === detail.maxScore
-    ? "done" : "unknown";
-}
-
 export const ptaAdapter = {
   id: "pta",
   name: "PTA",
@@ -109,13 +103,23 @@ export const ptaAdapter = {
   async readAll({ readPage }) {
     const list = await readPage(entryUrl, readPtaPage, ["list"]);
     if (list.status !== "ok") return list;
+
+    // The all-sets list can omit the personal start flag. Join by string ID, never by title.
+    let active = new Map();
+    if (list.sets.some(set => !set.closed && !set.started && !set.unstarted)) {
+      const extra = await readPage(activeUrl, readPtaPage, ["list"]);
+      if (extra.status !== "ok") return extra;
+      active = new Map(extra.sets.map(set => [set.sourceId, set]));
+    }
+
     const rows = [];
     const year = new Date(Date.now() + 8 * 3600000).getUTCFullYear();
     for (const set of list.sets) {
       if (set.closed) continue;
+      const flag = active.get(set.sourceId) ?? set;
       const url = origin + "/problem-sets/" + set.sourceId + "/exam";
       let detail = {};
-      if (set.started) {
+      if (flag.started) {
         const response = await readPage(url + "/overview", readPtaPage, ["overview"])
           .catch(() => ({ status: "partial" }));
         if (response.status === "login_required" || response.status === "not_connected") return response;
@@ -123,12 +127,17 @@ export const ptaAdapter = {
       }
       // PTA omits the year for dates in the current calendar year (Beijing time).
       const closing = /^\d{1,2}-/.test(set.deadline) ? year + "-" + set.deadline : set.deadline;
-      const times = [closing, detail.deadline].map(exactDeadline).filter(Number.isFinite);
+      const closesAt = exactDeadline(closing);
+      const personalDueAt = exactDeadline(detail.deadline);
+      const times = [closesAt, personalDueAt].filter(Number.isFinite);
       const { answeredCount, totalCount, score, maxScore } = detail;
       rows.push({
         courseId: "sets", sourceId: set.sourceId, course: set.course, title: set.title,
         kind: "homework", url, deadline: times.length ? Math.min(...times) : null,
-        status: taskState(set, detail), answeredCount, totalCount, score, maxScore
+        rawStatus: detail.rawStatus ?? flag.rawStatus ?? set.rawStatus,
+        started: flag.started ? true : flag.unstarted ? false : undefined,
+        ended: detail.ended, requiresSubmit: detail.requiresSubmit, closesAt, personalDueAt,
+        status: "unknown", answeredCount, totalCount, score, maxScore
       });
     }
     return { status: "ok", rows };
