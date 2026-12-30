@@ -467,7 +467,7 @@ function renderPlatform(platform, refreshed = false) {
     card.classList.add(refreshed ? "refreshed" : "sync-failed");
   }
   if (!old) {
-    $("addPlatform").before(card);
+    $("cards").append(card);
     return;
   }
   const focused = old.querySelector(":focus")?.dataset.act;
@@ -637,10 +637,30 @@ function confirmAction(platform, action) {
   showDialog(title, body, actions);
 }
 
+$("platformGuide").onclick = () => {
+  const note = make("p", "新增平台需要编写 JavaScript 适配器。复制模板，按开发者文档完成注册，再重新加载扩展。", "note");
+  const actions = make("div", null, "guide-actions");
+  const template = link("适配器模板", "backend/adapters/adapter-template.js");
+  const guide = make("button", "开发者文档", "btn primary");
+  guide.id = "developerGuide";
+  guide.onclick = () => {
+    const hint = make("p", "下载后，在浏览器的下载列表中点击 developer.md，即可用系统默认应用打开。也可以直接在浏览器中查看 Markdown 原文。", "note");
+    const options = make("div", null, "guide-actions");
+    const download = make("a", "下载文档", "btn primary");
+    download.href = "developer.md";
+    download.download = "developer.md";
+    options.append(download, link("浏览器查看", "developer.md"));
+    showDialog("打开开发者文档", hint, options);
+  };
+  template.append(icon("external"));
+  actions.append(template, guide);
+  showDialog("新增平台", note, actions);
+};
+
 async function openEditor(id) {
   try {
-    const config = id ? await loadPlatformDetails(id) : null;
-    if (id && !config) return notify("找不到该平台配置。");
+    const config = await loadPlatformDetails(id);
+    if (!config) return notify("找不到该平台配置。");
     if ($("manager").inert) return;
     editPlatform(config, cardState(id), async savedId => {
       await loadPlatforms(savedId);
@@ -648,7 +668,7 @@ async function openEditor(id) {
       const card = cardFor(savedId);
       card.scrollIntoView({ block: "nearest" });
       card.querySelector(".identity").focus({ preventScroll: true });
-      $("managerNote").textContent = card.querySelector(".identity").textContent + (id ? " 已保存。" : " 已添加。点击「连接」后刷新状态。");
+      $("managerNote").textContent = card.querySelector(".identity").textContent + " 已保存。";
     });
   } catch {
     notify("无法读取平台配置，请重试。");
@@ -664,7 +684,6 @@ $("cards").onclick = event => {
   else if (action === "connect" && states.get(platform.id).connected) platformAction(platform, action);
   else confirmAction(platform, action);
 };
-$("addPlatform").onclick = () => openEditor();
 $("refresh").onclick = $("syncAll").onclick = () => refreshPlatforms(platforms);
 
 async function saveRainSettings(nextRegion, nextSchoolIds) {
@@ -735,7 +754,7 @@ function switchPanel(managing, section = "cards") {
       $(button.dataset.section).hidden = !active;
     }
     $("managerTitle").textContent = sections[index].textContent;
-    $("syncAll").hidden = $("managerNote").hidden = section !== "cards";
+    $("platformGuide").hidden = $("syncAll").hidden = $("managerNote").hidden = section !== "cards";
   }
   if (document.body.classList.contains("open")) setNav(false);
   setCourseMenuOpen(false);
@@ -964,7 +983,7 @@ try {
     const id = new URLSearchParams(location.search).get("edit");
     history.replaceState(null, "", "dashboard.html");
     switchPanel(true);
-    if (edit) openEditor(id);
+    if (edit && id) openEditor(id);
   }
   setInterval(() => {
     renderSync();

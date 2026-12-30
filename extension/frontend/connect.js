@@ -9,11 +9,10 @@ if (location.pathname === "/connect.html") {
 }
 
 export function editPlatform(config, state, onSaved) {
-  const editingId = config?.id;
-  const editing = Boolean(config);
-  const builtIn = editing && !config.configured;
+  const editingId = config.id;
+  const builtIn = !config.configured;
   const form = $("editor-template").content.firstElementChild.cloneNode(true);
-  showDialog(editing ? "编辑平台" : "接入新平台", form);
+  showDialog("编辑平台", form);
   const dialog = $("dialog");
   dialog.className = "editor";
   const save = $("save-platform");
@@ -32,34 +31,21 @@ export function editPlatform(config, state, onSaved) {
   const selectorFields = [...form.querySelectorAll("[data-selector]")];
   const sample = $("sampleCard");
   const nav = $("sampleNav");
-  const defaultName = config?.defaultName || config?.name || "新平台";
-  let iconDataUrl = config?.iconDataUrl || "";
+  const defaultName = config.defaultName || config.name;
+  let iconDataUrl = config.iconDataUrl || "";
   let iconPreviewTimer;
 
-  if (editing) {
-    save.textContent = "保存修改";
-    for (const field of ["id", "name", "entryUrl", "loginUrl", "iconUrl", "kind", "taskIdAttribute"]) {
-      if (config[field] != null) form.elements[field].value = config[field];
-    }
-    form.elements.id.readOnly = true;
-    for (const field of selectorFields) field.value = config.selectors?.[field.name] ?? "";
-    optionalRules.open = [...optionalRules.querySelectorAll("input")].some(field => field.value);
+  for (const field of ["id", "name", "entryUrl", "loginUrl", "iconUrl", "kind", "taskIdAttribute"]) {
+    if (config[field] != null) form.elements[field].value = config[field];
   }
+  form.elements.id.readOnly = true;
+  for (const field of selectorFields) field.value = config.selectors?.[field.name] ?? "";
+  optionalRules.open = [...optionalRules.querySelectorAll("input")].some(field => field.value);
   $("task-rules").hidden = $("task-rules").disabled = builtIn;
   entry.readOnly = login.readOnly = builtIn;
   reset.hidden = !builtIn;
   $("cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => clearTimeout(iconPreviewTimer), { once: true });
-  const template = $("template-preview");
-  template.ontoggle = async () => {
-    const code = template.querySelector("pre");
-    if (!template.open || code.textContent) return;
-    try {
-      code.textContent = await (await fetch(template.querySelector("a").href)).text();
-    } catch {
-      code.textContent = "无法载入模板，请在新标签页打开。";
-    }
-  };
 
   function updatePreview() {
     const draft = {
@@ -67,7 +53,7 @@ export function editPlatform(config, state, onSaved) {
       iconDataUrl, iconUrl: icon.value.trim(), loginUrl: login.value.trim(), entryUrl: entry.value.trim()
     };
     const site = httpsUrl(draft.loginUrl) ?? httpsUrl(draft.entryUrl);
-    siteLink.hidden = !editing || !site;
+    siteLink.hidden = !site;
     if (site) siteLink.href = site.href;
     const card = platformCard(draft, state, true);
     card.querySelector(".brand-icon").id = "platform-icon-preview";
@@ -190,16 +176,16 @@ export function editPlatform(config, state, onSaved) {
         await savePlatformProfile(editingId, profile);
       } else {
         await savePlatformConfig({
-          id: editingId ?? form.elements.id.value,
+          id: editingId,
           ...profile,
           entryUrl: entryUrl.href,
           loginUrl: loginUrl?.href || "",
           kind: form.elements.kind.value,
           taskIdAttribute: attributeName,
           selectors
-        }, editing);
+        });
       }
-      await onSaved(editingId ?? form.elements.id.value);
+      await onSaved(editingId);
     } catch (error) {
       message.textContent = error.message || "无法保存平台，请重试。";
       setFormBusy(false);

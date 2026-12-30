@@ -402,7 +402,7 @@ test("dashboard interactions and layout in an unpacked Chrome extension", { skip
     ["rgb(24, 173, 70)", true, "登录已失效，请重新登录。"],
     ["rgb(32, 149, 255)", true, "读取课程进度不完整。"]
   ]);
-  assert.match(await read("#addPlatform"), /接入新平台/);
+  assert.equal(await evaluate(() => document.querySelector("#addPlatform")), null);
   assert.equal(await read('#cards [data-platform="educoder"] .identity'), "头歌");
   assert.equal(await read('#cards [data-platform="zhihuishu"] .identity'), "智慧树");
   assert.equal(await evaluate(() => document.querySelectorAll("#platforms .nav").length), 6);
@@ -606,8 +606,88 @@ test("rapid platform switching retargets the moving thumb and keeps the dashboar
   }), true);
 });
 
-test("the connection form registers a platform and its page adapter supplies dashboard tasks", { skip, timeout: 25000 }, async t => {
-  const { send, page, onEvent, evaluate, waitFor, click, pointerClick, resize, navigate } = await openDashboard(t);
+test("platform guide opens the bundled template and developer documentation in separate tabs", { skip, timeout: 15000 }, async t => {
+  const { send, page, navigate, waitFor, evaluate, click, press, resize } = await openDashboard(t);
+  await navigate();
+  await waitFor(() => !!document.querySelector("#cards article"));
+  await click("#manage");
+  assert.ok(await evaluate(() => document.querySelector("#platformGuide").hidden));
+  await click('#preferencesNav [data-section="cards"]');
+  await waitFor(() => !document.querySelector("#manager").getAnimations().length);
+  for (const width of [1440, 681, 480, 390, 320]) {
+    await resize(width);
+    assert.ok(await evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const title = rect("#managerTitle");
+      const plus = rect("#platformGuide");
+      return plus.width > 0 && title.right <= plus.left && plus.right <= rect("#syncAll").left &&
+        title.top < plus.bottom && title.bottom > plus.top;
+    }), "platform header at " + width);
+  }
+  await click("#platformGuide");
+  const urls = await evaluate(() => {
+    const dialog = document.querySelector("#dialog");
+    if (!dialog.open || dialog.querySelector("form") || dialog.scrollWidth > dialog.clientWidth) return [];
+    return [...dialog.querySelectorAll("a[target=_blank]")].map(a => a.getAttribute("href"));
+  });
+  assert.deepEqual(urls, ["backend/adapters/adapter-template.js"]);
+  for (const path of [...urls, "developer.md"]) {
+    if (path === "developer.md") {
+      await click("#developerGuide");
+      assert.ok(await evaluate(() => {
+        const dialog = document.querySelector("#dialog");
+        return dialog.open && dialog.scrollWidth <= dialog.clientWidth &&
+          dialog.textContent.includes("下载列表") &&
+          dialog.querySelector('a[download="developer.md"][href="developer.md"]')?.textContent === "下载文档" &&
+          dialog.querySelector('a[target=_blank][href="developer.md"]')?.textContent === "浏览器查看";
+      }));
+    }
+    const href = await evaluate(path => chrome.runtime.getURL(path), path);
+    await click(`#dialog a[target=_blank][href="${path}"]`);
+    let target;
+    for (let attempt = 0; !target && attempt < 80; attempt++) {
+      target = (await send("Target.getTargets")).targetInfos.find(item => item.url === href);
+      if (!target) await delay(50);
+    }
+    assert.ok(target, "new tab for " + path);
+    const { sessionId } = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+    const expected = path.endsWith(".js") ? "export const examplePlatformAdapter" : "项目结构";
+    let content;
+    for (let attempt = 0; !content && attempt < 80; attempt++) {
+      const { result } = await send("Runtime.evaluate", {
+        expression: `document.body?.textContent.includes(${JSON.stringify(expected)})`, returnByValue: true
+      }, sessionId);
+      content = result.value;
+      if (!content) await delay(50);
+    }
+    assert.ok(content, "loaded content for " + path);
+    await send("Target.closeTarget", { targetId: target.targetId });
+  }
+  await press("Escape", 27);
+  await waitFor(() => !document.querySelector("#dialog").open);
+  await click('#compactNav [data-section="aboutPage"]');
+  assert.ok(await evaluate(() => document.querySelector("#platformGuide").hidden));
+});
+
+test("legacy connect link opens platform management without a creation dialog", { skip, timeout: 15000 }, async t => {
+  const { page, navigate, waitFor, evaluate } = await openDashboard(t);
+  await navigate();
+  await waitFor(() => !!document.querySelector("#cards article"));
+  const url = await evaluate(() => chrome.runtime.getURL("connect.html"));
+  await page("Page.navigate", { url });
+  await waitFor(() => location.pathname === "/dashboard.html" && !location.hash &&
+    document.querySelector("#manager")?.inert === false && document.querySelector("#cards article"));
+  assert.equal(await evaluate(() => document.querySelector("#dialog").open), false);
+  assert.equal(await evaluate(() => !!document.querySelector("#addPlatform")), false);
+  const error = await evaluate(async () => {
+    const { savePlatformConfig } = await import("./backend/platforms.js");
+    return savePlatformConfig({ id: "new_site" }).catch(error => error.message);
+  });
+  assert.match(error, /找不到该平台配置/);
+});
+
+test("existing configured platforms remain editable and can still supply dashboard tasks", { skip, timeout: 25000 }, async t => {
+  const { page, onEvent, evaluate, waitFor, click, pointerClick, resize, navigate } = await openDashboard(t);
   const taskOrigin = "https://courses.fixture.test";
   const loginUrl = "https://accounts.fixture.test/sign-in";
   const loginIcon = new URL("/favicon.ico", loginUrl).href;
@@ -655,11 +735,17 @@ test("the connection form registers a platform and its page adapter supplies das
     }` });
   await navigate();
   await waitFor(() => document.querySelector("#cards article"));
+  await evaluate(config => chrome.storage.local.set({ "configured-platforms": [config] }), {
+    id: "campus_lms", name: "旧平台", entryUrl: taskOrigin + "/tasks", loginUrl, kind: "homework",
+    selectors: { rows: ".task", title: ".title", link: "a[href]" }
+  });
+  await page("Page.reload");
+  await waitFor(selector => !!document.querySelector(selector), card);
   await pointerClick("#mobileManage");
   await waitFor(() => !document.querySelector("#manager").getAnimations().length);
   await pointerClick('#compactNav [data-section="cards"]');
   await waitFor(() => !document.querySelector("#cards").getAnimations().length);
-  await pointerClick("#addPlatform");
+  await pointerClick(card + " .identity");
   await waitFor(() => document.getElementById("save-platform")?.disabled === false);
   assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
   await resize(320);
@@ -671,36 +757,6 @@ test("the connection form registers a platform and its page adapter supplies das
         document.querySelector("#sampleNav").getBoundingClientRect().bottom;
   }));
   assert.equal(await evaluate(() => document.querySelector("#optional-rules").open), false);
-  const templatePath = "/backend/adapters/adapter-template.js";
-  const templateUrl = await evaluate(path => new URL(path, location.href).href, templatePath);
-  await click("#guide > summary");
-  await click("#template-preview summary");
-  await waitFor(() => document.querySelector("#template-preview pre").textContent);
-  await click("#template-preview a");
-  let templateTab;
-  for (let attempt = 0; !templateTab && attempt < 120; attempt++) {
-    const { targetInfos } = await send("Target.getTargets");
-    templateTab = targetInfos.find(item => item.type === "page" && item.url === templateUrl);
-    if (!templateTab) await delay(50);
-  }
-  assert.ok(templateTab, "Expected the template file to open in a new tab");
-  const { sessionId } = await send("Target.attachToTarget", { targetId: templateTab.targetId, flatten: true });
-  const { result } = await send("Runtime.evaluate", {
-    expression: `new Promise(resolve => {
-      const read = () => resolve(document.body?.textContent);
-      if (document.readyState === "complete") read();
-      else addEventListener("load", read, { once: true });
-    })`,
-    awaitPromise: true,
-    returnByValue: true
-  }, sessionId);
-  const template = await readFile(new URL("../extension" + templatePath, import.meta.url));
-  assert.equal(result.value, new TextDecoder().decode(template));
-  await send("Target.closeTarget", { targetId: templateTab.targetId });
-  assert.equal(await evaluate(() => document.querySelector("#template-preview pre").textContent), result.value);
-  await click("#guide > summary");
-  assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
-
   const fill = fields => evaluate(fields => {
     for (const [name, value] of Object.entries(fields)) {
       const input = document.getElementById("platform-form").elements[name];
@@ -718,7 +774,7 @@ test("the connection form registers a platform and its page adapter supplies das
     return document.getElementById("save-platform").disabled;
   }, content, type);
   await fill({
-    id: "chaoxing", name: "测试课程平台", entryUrl: "https://*/*", loginUrl,
+    name: "测试课程平台", entryUrl: "https://*/*", loginUrl,
     rows: ".task", title: "[", link: "a[href]", course: ".course", status: ".status",
     deadline: "time", taskIdAttribute: "data-task-id"
   });
@@ -744,8 +800,6 @@ test("the connection form registers a platform and its page adapter supplies das
   assert.ok(await evaluate(() => document.getElementById("icon-url").validity.customError));
   await fill({ iconUrl: customIcon });
   await waitForIcon(preview, customIcon);
-  await click("#save-platform");
-  await waitFor(() => document.getElementById("connect-message")?.textContent.includes("内置平台"));
 
   await page("Page.setInterceptFileChooserDialog", { enabled: true });
   const fileChooser = new Promise(resolve => onEvent("Page.fileChooserOpened", resolve));
@@ -762,9 +816,8 @@ test("the connection form registers a platform and its page adapter supplies das
       image.naturalWidth === 128 && image.naturalHeight === 64;
   });
   const localIcon = await evaluate(() => document.querySelector("#platform-icon-preview img").src);
-  await fill({ id: "campus_lms" });
   await click("#save-platform");
-  await waitFor(selector => document.querySelector(selector), card);
+  await waitFor(() => !document.getElementById("dialog").open);
   await waitForIcon(cardMark, localIcon);
   assert.equal(await evaluate(() => location.pathname), "/dashboard.html");
   assert.ok(await evaluate(() => document.querySelector('#platforms [data-platform="campus_lms"]')));
@@ -1082,7 +1135,8 @@ test("search, course, metrics and multi-sort survive sliding panels and keyboard
   await click("#mobileManage");
   await click('#compactNav [data-section="cards"]');
   assert.equal(await evaluate(() => document.querySelector("#manager").getAnimations().length), 0);
-  await click("#addPlatform");
+  await click('#cards [data-platform="pta"] .identity');
+  await waitFor(() => document.querySelector("#dialog").open);
   await click("#cancel");
   assert.ok(await evaluate(() => document.querySelector("#board").inert && !document.querySelector("#dialog").open));
 });

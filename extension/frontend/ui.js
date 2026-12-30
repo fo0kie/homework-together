@@ -16,6 +16,8 @@ const paths = {
   desc: '<path d="M12 4v16m-6-6 6 6 6-6"/>',
   sort: '<path d="M8 4v16M4 8l4-4 4 4m4-4v16m-4-4 4 4 4-4"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  external: '<path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
   x: '<path d="M6 6l12 12M6 18 18 6"/>'
 };
 

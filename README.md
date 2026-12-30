@@ -13,7 +13,7 @@
   </p>
 </details>
 
-在一个看板里查看学习通、中国大学 MOOC、雨课堂、头歌、智慧树和 PTA 等网课平台的作业、测验与考试。
+在一个看板里查看学习通、中国大学 MOOC、雨课堂、头歌、智慧树和 PTA 等网课平台的作业、测验与考试。通过[自定义筛选规则](#自定义筛选规则)，可以自动隐藏选做题、过滤长期逾期的提醒，或把需要自己判断的任务列为「待确认」。
 
 课业待办是面向桌面版 Chrome 和 Edge 的浏览器扩展，已经在Windows和macOS上验证。另外本项目为完全vibe coding产物，而且作者也没有检查后端到底写的怎么样，如果在使用过程中有遇到任何问题欢迎PR。
 
@@ -33,7 +33,6 @@
 5. 按平台或课程筛选待办，点击表头可按多列排序。每列依次切换升序、降序和取消排序。截止时间统一显示为北京时间，点击任务标题可返回原平台。
 6. 对显示「待确认」的任务，可在看板中手动标记状态。手动标记只影响本地看板。
 
-点击插件图标打开完整看板或侧栏时，默认刷新未同步过或距上次刷新已满 5 分钟的已连接平台。各平台从上次手动或自动刷新结束时分别计时，失败也计入间隔。可在「设置」中调整分钟数，设为 0 表示每次打开都刷新，也可关闭「打开时自动刷新」。手动刷新不受间隔限制，切换显示模式不会触发刷新。
 
 ### 侧栏与完整看板
 
@@ -42,6 +41,77 @@
 同步期间无法切换。
 
 首次点击插件图标打开完整看板。可在「设置」中更改默认打开方式，也可关闭宽屏下的同步时间显示。旧版浏览器如果不支持侧栏切换，仍可使用完整看板。
+
+## 自定义筛选规则
+
+平台和课程筛选适合临时切换视图。想让看板每次都按自己的习惯整理任务，可以把条件写进 [`backend/user.ht`](extension/backend/user.ht)。规则同时用于完整看板和侧栏，只影响本地显示，不会修改官网上的提交状态，也不会删除已同步的任务。
+
+### 第一次使用
+
+1. 打开加载扩展时选择的文件夹，找到与 `manifest.json` 同级的 `backend` 文件夹，用文本编辑器打开 `user.ht`。如果使用仓库源码，文件位于 `extension/backend/user.ht`。
+2. 文件中以 `#` 开头的行是注释。可以取消现有示例的注释，或把下面的规则粘贴到文件开头。保留每行开头的空格。
+3. 保存文件，**刷新看板所在的浏览器标签页**，或关闭并重新打开侧栏。「刷新全部」只同步平台数据，不会重新加载规则。
+
+假设你想让考试沿用默认分类，隐藏标题含“选做”的作业，同时不再显示逾期超过 30 天的其他任务。
+
+```text
+if kind == "exam":
+    return default
+
+if kind == "homework" and "选做" in title:
+    return hide
+
+if overdueDays > 30:
+    return hide
+```
+
+每条任务从上往下匹配，**执行第一条 `return` 后就停止**。因此考试沿用原来的分类，即使逾期超过 30 天也不会被最后一条规则隐藏。没有精确截止时间时，`overdueDays` 未知，最后一条规则不会命中。
+
+### 可以筛选什么
+
+| 想按什么判断 | 可用字段 |
+| --- | --- |
+| 来源与内容 | `platform` 平台代号、`course` 课程名、`title` 任务标题 |
+| 任务类型 | `kind` 的取值包括作业 `homework`、测验 `quiz`、考试 `exam`、互评 `peer_review` 和课程任务 `course_task` |
+| 状态与时间 | `defaultStatus` 默认状态、`overdue` 是否逾期、`overdueDays` 逾期天数、`remainingHours` 距截止的小时数 |
+| 平台专属信息 | PTA 的 `pta_answerRate` 答题率、`pta_scoreRate` 得分率、`pta_requiresSubmit` 是否需要手动交卷。百分比用 0 到 100 表示，成绩不可见时不能当作零分 |
+
+### 在控制台查看各平台的变量
+
+打开插件的**完整看板**，在页面空白处右键选择「检查」，切换到「控制台」（Console）。在看板里运行下面的命令，刷新页面后需要重新导入模块。
+
+```js
+const ht = await import("./backend/debug.js")
+await ht.vars()
+```
+
+点击返回结果左侧的小三角展开列表。`common` 是所有平台共用的变量，其余各组按平台代号列出专属变量。写规则时直接使用列表里的变量名，例如 `title` 或 `pta_scoreRate`，不用加组名。
+
+接下来可以按需逐条运行以下命令。要查其他平台，先用第一条命令找到对应的 `id`，再把示例中的 `"pta"` 换成该代号。
+
+| 想查什么 | 控制台命令 |
+| --- | --- |
+| 各平台的名称和代号 | `console.table(await ht.platforms())` |
+| 只看通用变量和 PTA 专属变量 | `await ht.vars("pta")` |
+| 用表格对照变量名（`name`）、中文名称（`label`）和类型（`type`） | `console.table(await ht.fields("pta"))` |
+| 查看得分率的含义、来源和示例值 | `await ht.describe("pta_scoreRate")` |
+| 查看任务类型有哪些可选值 | `await ht.describe("kind")` |
+
+查询单个变量时，把 `ht.describe()` 括号里的内容换成带引号的完整变量名。展开结果后，`description` 解释变量含义，`example` 给出示例值。对于 `kind` 这类有固定选项的变量，展开 `values` 就能看到每个取值对应的中文含义。
+
+### 匹配后怎么处理
+
+| 写法 | 看板上的效果 |
+| --- | --- |
+| `return hide` | 隐藏任务，保留原有状态 |
+| `return todo` | 列入待办，即使原先已判定为完成 |
+| `return unknown` | 列为「待确认」，方便手动标记 |
+| `return done` / `return submitted` | 在本地按已完成或已提交处理，移出待办 |
+| `return default` | 沿用默认分类，跳过后面的用户规则 |
+
+**有效的手动标记优先。** 没有手动标记时，用户规则可以覆盖[内置规则](extension/backend/builtin.ht)给出的默认分类。没有命中任何 `return` 的任务沿用默认分类。
+
+想恢复默认行为，把新增的规则整段注释掉并重新加载页面即可。如果规则没有生效，打开看板的开发者工具，在「控制台」查找 `user.ht` 的报错行号。编译错误会使整份用户规则失效，内置规则仍可使用。更换扩展文件夹升级前，记得备份自己的 `user.ht`。
 
 ## 平台支持
 | 平台 | 支持范围与注意事项 |
@@ -57,28 +127,12 @@
 
 同步时，扩展使用当前浏览器的官网登录态读取任务。任务标题、状态、截止时间、链接、PTA 答题数量与分数和接入设置等数据保存在当前浏览器的 `chrome.storage.local`。所有任务读取和整理都在浏览器中完成，无需运行额外服务。平台权限在你点击「连接」时按站点申请。
 
-## 新增平台
+## 开发与新增平台
 
-打开看板上的「接入新平台」，填写任务列表所在的 HTTPS 地址，以及任务条目、标题和链接的 CSS 选择器。保存后回到平台卡片，点击「连接」授权并登录官网，再点击「刷新状态」。点击卡片的头像或名称可修改接入配置。
+完整接入步骤见[开发者文档](extension/developer.md)，包括项目结构、JavaScript 适配器编写、平台注册、调试和测试。
 
-当然，通常情况下因为每个平台的稀奇古怪的设计，这个通用模板大概率是不能直接用的，所以我还是建议直接摇AI轮椅帮你完成。
-
-需要分页、跨站或专用接口时，可通过接入页的「预览模板」查看 [适配器模板](extension/backend/adapters/adapter-template.js)。在 `extension/backend/adapters/` 中实现适配器，在 [registry.js](extension/backend/adapters/registry.js) 注册，并在 [manifest.json](extension/manifest.json) 声明对应的可选站点权限。
-
-## 开发与测试
-
-扩展使用 Manifest V3 和原生 HTML、CSS、JavaScript。[开发指南](agent.md) 介绍目录结构、看板入口和同步流程。
-
-[学习通活动类型对照表（chaoxing-activity-types.js）](extension/backend/adapters/chaoxing-activity-types.js) 按 `activeType` 收录实测类型、已有适配和待核实编号。[学习通适配器](extension/backend/adapters/chaoxing.js) 直接读取这份表。新增类型时可先登记编号和名称，补充 [同步测试](tests/sync.test.mjs) 后再设置 `sync: true`。仅登记不会改变待办列表。
-
-在项目根目录使用 Node.js 22 或更新版本运行回归测试。
-
-```sh
-node --test tests/*.test.mjs
-```
-
-平台接入参考：[学习通网页版任务列表](https://github.com/Cooanyh/chaoxing-list) · [中国大学 MOOC 数据格式](https://github.com/zhihang64/studydash) · [长江雨课堂接口记录](https://github.com/linpigeon/UniversityTodos/blob/master/docs/ykt-api.md)
+点击「设置 → 平台管理」标题旁的 **＋**，可以打开本地适配器模板，或点击「开发者文档」选择「下载文档」或「浏览器查看」。下载后可从浏览器的下载列表打开 `developer.md`。旧版已保存的自定义平台仍可编辑和同步。
 
 ## 开源协议
 
-课业待办采用 [GNU 通用公共许可证第 3 版](LICENSE)（GPL-3.0-only），仅适用第 3 版。
+课业待办采用 [GNU 通用公共许可证第 3 版](LICENSE)（GPL-3.0-only）。

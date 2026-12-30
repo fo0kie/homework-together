@@ -26,7 +26,7 @@ export function onPlatformDisconnected(listener) {
   });
 }
 
-export async function savePlatformConfig(config, editing = false) {
+export async function savePlatformConfig(config) {
   if (createAdapters().some(adapter => adapter.id === config.id)) {
     throw new Error("这个标识已被内置平台使用，请填写不同的标识。");
   }
@@ -34,10 +34,8 @@ export async function savePlatformConfig(config, editing = false) {
   await navigator.locks.request(platformConfigsKey, async () => {
     const configs = await loadPlatformConfigs();
     const index = configs.findIndex(item => item.id === config.id);
-    if (editing && index < 0) throw new Error("找不到该平台配置，请返回看板。");
-    if (!editing && index >= 0) throw new Error("这个平台标识已存在，可从看板编辑接入。");
-    if (editing) configs[index] = config;
-    else configs.push(config);
+    if (index < 0) throw new Error("找不到该平台配置，请返回看板。");
+    configs[index] = config;
     await chrome.storage.local.set({ [platformConfigsKey]: configs });
   });
 }

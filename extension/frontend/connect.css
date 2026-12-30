@@ -1,8 +1,23 @@
 /* 平台管理 */
 dialog.editor { width: min(742px, calc(100% - 24px)); padding: 24px; }
-.uploads, .controls, .rain, .rain .school-fields, .identity, .add { display: flex; align-items: center; gap: 9px; }
+.uploads, .controls, .rain, .rain .school-fields, .identity { display: flex; align-items: center; gap: 9px; }
 #managerNote { margin-top: 13px; color: var(--secondary); overflow-wrap: anywhere; }
 #manager .tools { gap: 10px; }
+.manager-title { display: flex; align-items: center; gap: 12px; }
+#managerTitle { padding-right: 0; }
+#platformGuide { background: var(--tint); color: var(--blue); }
+#platformGuide:hover { background: #dce8ff; }
+#platformGuide svg { width: 22px; height: 22px; stroke-width: 2.2; }
+.guide-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 22px; }
+.guide-actions .primary { color: white; }
+.guide-actions svg { width: 15px; height: 15px; }
+@media (max-width: 420px) {
+  .manager-title { gap: 7px; }
+  #platformGuide { width: 30px; height: 30px; }
+  #syncAll span { display: none; }
+  #syncAll.btn { width: 34px; padding: 0; }
+  .guide-actions { grid-template-columns: 1fr; }
+}
 #backToTasks svg { transform: rotate(-90deg); }
 #mobileManage[aria-pressed="true"] { background: var(--tint); color: var(--blue); }
 #cards {
@@ -13,8 +28,7 @@ dialog.editor { width: min(742px, calc(100% - 24px)); padding: 24px; }
 }
 #cards .platform-card { min-height: 200px; }
 .edit-grid, .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.platform-card,
-.add {
+.platform-card {
   border: 1px solid #dde2e9;
   border-radius: 10px;
   padding: 16px 15px 8px;
@@ -28,7 +42,7 @@ dialog.editor { width: min(742px, calc(100% - 24px)); padding: 24px; }
 .platform-card > .warning { overflow-wrap: anywhere; font-size: 12px; }
 .identity { font-weight: 600; font-size: 16px; text-align: left; line-height: 1.3; margin-bottom: 4px; }
 .identity > svg { margin-left: auto; color: #9098a2; width: 15px; }
-.identity:hover, .identity:hover > svg, .add { color: var(--blue); }
+.identity:hover, .identity:hover > svg { color: var(--blue); }
 .identity .brand-icon { width: 26px; height: 26px; }
 .platform-card .meta:before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .platform-card .ok { color: #117753; }
@@ -52,18 +66,6 @@ dialog.editor { width: min(742px, calc(100% - 24px)); padding: 24px; }
 .controls > *:hover:not(:disabled) { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .controls > :last-child { color: var(--secondary); }
 .controls > :last-child:hover { color: #c12d2e; }
-.add {
-  justify-content: center;
-  align-items: center;
-  min-height: 135px;
-  font-size: 15px;
-  font-weight: 600;
-  border-style: dashed;
-  background: #fafbfe;
-  padding: 16px;
-}
-.add:hover { border-color: var(--accent); background: var(--tint); }
-.add small { font-weight: 400; color: var(--muted); }
 .rain { font-size: 12px; flex-wrap: wrap; align-items: flex-start; }
 .rain details[open] { width: 100%; }
 .rain summary { padding: 5px 0; }
@@ -78,8 +80,7 @@ dialog.editor { width: min(742px, calc(100% - 24px)); padding: 24px; }
   color: var(--ink);
   font-weight: 400;
 }
-.permission,
-pre {
+.permission {
   font-size: 12px;
   color: var(--secondary);
   background: var(--pale);
@@ -89,7 +90,7 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 接入与编辑 */
+/* 编辑平台 */
 .edit-grid { gap: 24px; }
 .editor h3 { font-size: 15px; margin: 22px 0 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
 .editor .edit-grid h3 { margin: 0 0 10px; padding: 0; border: 0; }
